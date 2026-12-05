@@ -1339,6 +1339,34 @@
         }
     }
 
+    function getCoursePendingCount(stats, stopCondition = stopConditionSelect.value) {
+        if (!stats || !Number.isFinite(stats.total)) return null;
+        if (stopCondition === 'gray') return Number(stats.omitCount || 0);
+        return Number(stats.omitCount || 0) + Number(stats.weaknessCount || 0);
+    }
+
+    function isHomeShowingEndedTab(doc = document) {
+        try {
+            const activeEls = doc.querySelectorAll
+                ? Array.from(doc.querySelectorAll('.active, .is-active, .cur, [class*="active"]'))
+                : [];
+            for (const el of activeEls) {
+                const t = String(el?.textContent || '').trim();
+                if (t === '已完成' || t === '已结束') return true;
+            }
+        } catch (e) { /* ignore */ }
+        return false;
+    }
+
+    function isEndedCourseCard(cardEl, doc = document) {
+        if (isHomeShowingEndedTab(doc)) return true;
+        if (!cardEl) return false;
+        const cls = String(cardEl.className || '');
+        if (/(?:course-end|ended|is-end)/i.test(cls)) return true;
+        const text = String(cardEl.textContent || '');
+        return /(?:已结束|已结课|课程已结束|已归档)/.test(text);
+    }
+
     function scanHomeCoursesFromDom(doc = document) {
         const byCourse = new Map();
         const anchors = doc.querySelectorAll ? Array.from(doc.querySelectorAll('a[href*="recruitAndCourseId"]')) : [];
@@ -1363,11 +1391,13 @@
             if (!recruitAndCourseId || byCourse.has(recruitAndCourseId)) continue;
 
             let courseName = '';
+            let cardContainer = null;
             let cur = a.parentElement;
             for (let depth = 0; depth < 8 && cur; depth++) {
                 const nameEl = cur.querySelector?.('.courseName');
                 if (nameEl?.textContent?.trim()) {
                     courseName = nameEl.textContent.trim();
+                    cardContainer = cur;
                     break;
                 }
                 cur = cur.parentElement;
@@ -1385,6 +1415,7 @@
                 recruitAndCourseId,
                 recruitId,
                 courseId,
+                isEnded: isEndedCourseCard(cardContainer, doc),
                 masteryUrl: `${origin}/study/mastery?recruitAndCourseId=${encodeURIComponent(recruitAndCourseId)}`
             });
         }
@@ -1441,12 +1472,14 @@
         }
         homeCourseCard.classList.remove('hidden');
         const courses = scanHomeCoursesFromDom();
+        const activeCourses = courses.filter(c => !c.isEnded);
         const cache = getStoredJson(MASTER_CACHE_KEY, {});
         const queue = getActiveHomeQueue();
+        const stopCondition = stopConditionSelect.value;
 
         homeStopQueueBtn.classList.toggle('hidden', !queue);
-        homeRunAllBtn.disabled = courses.length === 0 || Boolean(queue);
-        homeScanBtn.disabled = courses.length === 0 || Boolean(queue);
+        homeRunAllBtn.disabled = activeCourses.length === 0 || Boolean(queue);
+        homeScanBtn.disabled = activeCourses.length === 0 || Boolean(queue);
 
         homeCourseListEl.textContent = '';
         if (courses.length === 0) {
@@ -1472,27 +1505,36 @@
             info.appendChild(nameEl);
 
             const metaEl = document.createElement('div');
-            const stats = cache[c.recruitAndCourseId];
-            if (stats && Number.isFinite(stats.total)) {
-                const pending = (stats.omitCount || 0) + (stats.weaknessCount || 0);
-                metaEl.className = `home-course-meta ${pending === 0 ? 'done' : 'warn'}`;
-                metaEl.textContent = pending === 0
-                    ? `已全部掌握 (${stats.total} 知识点)`
-                    : `遗漏 ${stats.omitCount || 0} · 薄弱 ${stats.weaknessCount || 0} / ${stats.total}`;
-            } else {
+            if (c.isEnded) {
                 metaEl.className = 'home-course-meta';
-                metaEl.textContent = '待探寻（可点上方「探寻进展」）';
+                metaEl.textContent = '已结束（不支持自动作答）';
+            } else {
+                const stats = cache[c.recruitAndCourseId];
+                const pending = getCoursePendingCount(stats, stopCondition);
+                if (pending !== null) {
+                    metaEl.className = `home-course-meta ${pending === 0 ? 'done' : 'warn'}`;
+                    const detail = `遗漏 ${stats.omitCount || 0} · 薄弱 ${stats.weaknessCount || 0} / ${stats.total}`;
+                    metaEl.textContent = pending === 0 ? `已达标 (${detail})` : `待完成 ${pending} (${detail})`;
+                } else {
+                    metaEl.className = 'home-course-meta';
+                    metaEl.textContent = '待探寻（可点上方「探寻进展」）';
+                }
             }
             info.appendChild(metaEl);
 
             const goBtn = document.createElement('button');
             goBtn.type = 'button';
             goBtn.className = 'btn-xs';
-            goBtn.textContent = '直达';
-            goBtn.addEventListener('click', () => {
-                if (!isSafeZhihuishuUrl(c.masteryUrl)) return;
-                window.location.href = c.masteryUrl;
-            });
+            if (c.isEnded) {
+                goBtn.textContent = '已结束';
+                goBtn.disabled = true;
+            } else {
+                goBtn.textContent = '直达';
+                goBtn.addEventListener('click', () => {
+                    if (!isSafeZhihuishuUrl(c.masteryUrl)) return;
+                    window.location.href = c.masteryUrl;
+                });
+            }
 
             row.appendChild(info);
             row.appendChild(goBtn);
@@ -1592,19 +1634,20 @@
         }
     }
 
-    function startHomeQueue(mode) {
-        const courses = scanHomeCoursesFromDom();
-        if (courses.length === 0) {
+    function startHomeQueue(mode, doc = document) {
+        const allCourses = scanHomeCoursesFromDom(doc);
+        if (allCourses.length === 0) {
             setInlineFeedback(homeQueueStatusEl, 'err', '未检测到可处理的智慧慕课，请先点「刷新」。');
-            return;
+            return false;
         }
-        const first = courses[0];
-        if (!isSafeZhihuishuUrl(first.masteryUrl)) {
-            setInlineFeedback(homeQueueStatusEl, 'err', '课程跳转地址校验失败。');
-            return;
+        const activeCourses = allCourses.filter(c => !c.isEnded);
+        if (activeCourses.length === 0) {
+            setInlineFeedback(homeQueueStatusEl, 'info', '当前列表没有进行中的支持掌握度课程（已结束课程不支持作答）。');
+            return false;
         }
+
         const cache = getStoredJson(MASTER_CACHE_KEY, {});
-        for (const c of courses) {
+        for (const c of activeCourses) {
             cache[c.recruitAndCourseId] = {
                 ...(cache[c.recruitAndCourseId] || {}),
                 courseName: c.courseName,
@@ -1612,9 +1655,33 @@
             };
         }
         saveStoredJson(MASTER_CACHE_KEY, cache);
+
+        let queueCourses = activeCourses;
+        if (mode === 'auto') {
+            const stopCondition = stopConditionSelect.value;
+            queueCourses = activeCourses.filter((c) => {
+                const pending = getCoursePendingCount(cache[c.recruitAndCourseId], stopCondition);
+                return pending === null || pending > 0;
+            });
+            if (queueCourses.length === 0) {
+                const policyLabel = stopCondition === 'gray' ? '仅遗漏点' : '遗漏点 + 薄弱点';
+                const msg = `全部完成！所有进行中的课程按当前策略（${policyLabel}）均已达标，无需重复执行。`;
+                setInlineFeedback(homeQueueStatusEl, 'ok', msg);
+                log(msg);
+                notifyInterruption(msg);
+                return false;
+            }
+        }
+
+        const first = queueCourses[0];
+        if (!isSafeZhihuishuUrl(first.masteryUrl)) {
+            setInlineFeedback(homeQueueStatusEl, 'err', '课程跳转地址校验失败。');
+            return false;
+        }
+
         saveHomeQueue({
             mode,
-            courses,
+            courses: queueCourses,
             index: 0,
             returnUrl: isSafeZhihuishuUrl(window.location.href) ? window.location.href : 'https://onlineweb.zhihuishu.com/onlinestuh5',
             startedAt: Date.now(),
@@ -1624,15 +1691,17 @@
 
         if (mode === 'scan') {
             if (typeof GM_openInTab === 'function') {
-                log(`已启动后台静默探寻，共 ${courses.length} 门课程...`);
+                log(`已启动后台静默探寻，共 ${queueCourses.length} 门进行中课程...`);
                 runBackgroundHomeScan();
-                return;
+                return true;
             }
-            log(`当前脚本管理器不支持后台标签页，改用当前页顺序探寻（共 ${courses.length} 门）...`);
+            log(`当前脚本管理器不支持后台标签页，改用当前页顺序探寻（共 ${queueCourses.length} 门）...`);
         } else {
-            log(`已启动「一键完成」队列，共 ${courses.length} 门课，前往「${first.courseName}」...`);
+            const skipped = activeCourses.length - queueCourses.length;
+            log(`已启动「一键完成」队列，待处理 ${queueCourses.length} 门${skipped > 0 ? `（已自动跳过 ${skipped} 门达标课程）` : ''}，前往「${first.courseName}」...`);
         }
         window.location.href = first.masteryUrl;
+        return true;
     }
 
     function advanceHomeQueue(currentOutcome = null) {
@@ -2132,6 +2201,7 @@
     stopConditionSelect.addEventListener('change', () => {
         GM_setValue('stop_condition', stopConditionSelect.value);
         updateUIVisibility();
+        renderHomeCourseBoard();
     });
     autoSubmitCheckbox.addEventListener('change', () => {
         GM_setValue('auto_submit', autoSubmitCheckbox.checked);
@@ -3839,7 +3909,11 @@
             clearHomeQueue,
             renderHomeCourseBoard,
             detectCaptchaOrBlock,
-            getHomeRunAllButtonText: () => homeRunAllBtn.textContent
+            getHomeRunAllButtonText: () => homeRunAllBtn.textContent,
+            getCoursePendingCount,
+            isEndedCourseCard,
+            startHomeQueue,
+            setStopCondition: (val) => { stopConditionSelect.value = val; }
         };
     }
 
