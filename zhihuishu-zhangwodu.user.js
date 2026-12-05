@@ -45,7 +45,7 @@
     const MAX_LOG_ENTRIES = 150;
     const MAX_CACHE_ENTRIES = 200;
     const SEARCH_KEY_PROVIDERS = new Set(['bocha', 'tavily', 'serper']);
-    const originalTitle = document.title;
+    let originalTitle = document.title;
 
     function getStoredJson(key, fallback) {
         try {
@@ -106,7 +106,7 @@
         deepseek: {
             name: 'DeepSeek',
             defaultUrl: 'https://api.deepseek.com/v1/chat/completions',
-            supportsNativeSearch: true,
+            supportsNativeSearch: false,
             supportsModelFetch: true,
             buildUrl: (baseUrl) => normalizeOpenAiChatUrl(baseUrl, 'https://api.deepseek.com/v1/chat/completions'),
             buildModelsUrl: (baseUrl) => deriveModelsEndpoint(baseUrl, 'https://api.deepseek.com/v1/chat/completions'),
@@ -228,6 +228,11 @@
                     })),
                     generationConfig: { maxOutputTokens: 256, temperature: 0 }
                 };
+                if (/gemini-2\.5-flash/i.test(model)) {
+                    payload.generationConfig.thinkingConfig = { thinkingBudget: 0 };
+                } else if (/(?:gemini-2\.5-pro|thinking)/i.test(model)) {
+                    payload.generationConfig.maxOutputTokens = Math.max(payload.generationConfig.maxOutputTokens, 1024);
+                }
                 if (sysText) {
                     payload.systemInstruction = { parts: [{ text: sysText }] };
                 }
@@ -236,13 +241,19 @@
                 }
                 return payload;
             },
-            parseResponse: (data) => data?.candidates?.[0]?.content?.parts?.[0]?.text || null
+            parseResponse: (data) => {
+                const parts = Array.isArray(data?.candidates?.[0]?.content?.parts) ? data.candidates[0].content.parts : [];
+                const textParts = parts.filter(p => !p?.thought && typeof p?.text === 'string' && p.text.length > 0).map(p => p.text);
+                if (textParts.length > 0) return textParts.join('\n');
+                const fallbackParts = parts.filter(p => typeof p?.text === 'string' && p.text.length > 0).map(p => p.text);
+                return fallbackParts.length > 0 ? fallbackParts.join('\n') : null;
+            }
         }
     };
 
     const SEARCH_HINTS = {
         local: '无需任何 Key，自动用 Bing / 360 / 百度百科查资料再交给 AI 判断。',
-        native: '直接开启当前 AI 服务商自带联网（仅 DeepSeek / 智谱 / Gemini 支持，其余自动转免费搜题）。',
+        native: '直接开启当前 AI 服务商自带联网（仅 智谱 / Gemini 支持，其余自动转免费搜题）。',
         bocha: '使用博查搜索接口，需填博查 Key，中文课程题检索准确度高。',
         tavily: '使用 Tavily 搜索接口，需填 Tavily Key，适合英文与综合检索。',
         serper: '使用 Serper (Google) 接口，需填 Serper Key。',
@@ -793,7 +804,7 @@
                     <div class="input-group">
                         <select id="search-mode">
                             <option value="local">免费搜题增强（推荐·免配置）</option>
-                            <option value="native">使用 AI 自带联网（DeepSeek/智谱/Gemini）</option>
+                            <option value="native">使用 AI 自带联网（智谱/Gemini）</option>
                             <option value="bocha">博查联网搜索（需填 Key·中文更准）</option>
                             <option value="tavily">Tavily 联网搜索（需填 Key）</option>
                             <option value="serper">Google 联网搜索 / Serper（需填 Key）</option>
@@ -868,7 +879,7 @@
                     <div class="section-title"><span>2. 联网搜索怎么选</span></div>
                     <ul class="help-list">
                         <li><b>免费搜题增强（默认）</b>：不花钱也不用填 Key，自动搜 Bing / 360 / 百科后发给 AI。</li>
-                        <li><b>AI 自带联网</b>：仅使用 DeepSeek / 智谱 / Gemini 时直接开启服务商自带联网。</li>
+                        <li><b>AI 自带联网</b>：仅使用 智谱 / Gemini 时直接开启服务商自带联网。</li>
                         <li><b>博查 / Tavily / Serper</b>：适合已有搜索 Key 的进阶用户。</li>
                     </ul>
                 </div>
@@ -959,15 +970,17 @@
     }
 
     let isPanelVisible = false;
-    const courseRunId = new URLSearchParams(window.location.search).get('recruitAndCourseId') || window.location.pathname;
-    const autoModeStorageKey = `zhihuishu_zhangwodu_auto_mode:${courseRunId}`;
-    const attemptedItemsStorageKey = `zhihuishu_zhangwodu_attempted_items:${courseRunId}`;
-    const activeItemStorageKey = `zhihuishu_zhangwodu_active_item:${courseRunId}`;
-    let autoMode = readSessionStorage(autoModeStorageKey) === '1';
-    let attemptedMasteryItems = new Set(readSessionArray(attemptedItemsStorageKey).filter(isCurrentMasteryItemKey));
+    let currentCourseRunId = new URLSearchParams(window.location.search).get('recruitAndCourseId') || window.location.pathname;
+    let hasExplicitCourseId = Boolean(new URLSearchParams(window.location.search).get('recruitAndCourseId'));
+    const getAutoModeStorageKey = (runId = currentCourseRunId) => `zhihuishu_zhangwodu_auto_mode:${runId}`;
+    const getAttemptedItemsStorageKey = (runId = currentCourseRunId) => `zhihuishu_zhangwodu_attempted_items:${runId}`;
+    const getActiveItemStorageKey = (runId = currentCourseRunId) => `zhihuishu_zhangwodu_active_item:${runId}`;
+    let autoMode = readSessionStorage(getAutoModeStorageKey()) === '1';
+    let attemptedMasteryItems = new Set(readSessionArray(getAttemptedItemsStorageKey()).filter(isCurrentMasteryItemKey));
     let mainLoopTimer = null;
     let mainLoopRunning = false;
     let mainLoopPending = false;
+    let runEpoch = 0;
     let quizBank = [];
     let quizBankExactMap = new Map();
     const searchCache = new Map();
@@ -988,10 +1001,22 @@
     // --- 后台防冻结保活 + Web Worker 定时器（切后台不暂停） ---
     let bgAudioCtx = null;
     let bgTimerWorker = null;
+    let bgWorkerDisabled = false;
     let bgTimerSeq = 1;
     const bgTimerCallbacks = new Map();
 
+    function fallbackBgTimersToNative() {
+        const pending = Array.from(bgTimerCallbacks.values());
+        bgTimerCallbacks.clear();
+        const now = performance.now();
+        for (const entry of pending) {
+            const remaining = Math.max(0, entry.fireAt - now);
+            setTimeout(() => entry.callback(), remaining);
+        }
+    }
+
     function initBgTimerWorker() {
+        if (bgWorkerDisabled) return null;
         if (bgTimerWorker) return bgTimerWorker;
         try {
             if (typeof Worker === 'function' && typeof Blob === 'function' && typeof URL?.createObjectURL === 'function') {
@@ -999,15 +1024,23 @@
                 const blob = new Blob([workerSrc], { type: 'application/javascript' });
                 const worker = new Worker(URL.createObjectURL(blob));
                 worker.onmessage = (ev) => {
-                    const cb = bgTimerCallbacks.get(ev.data);
-                    if (cb) {
+                    const entry = bgTimerCallbacks.get(ev.data);
+                    if (entry) {
                         bgTimerCallbacks.delete(ev.data);
-                        cb();
+                        entry.callback();
                     }
+                };
+                worker.onerror = () => {
+                    bgWorkerDisabled = true;
+                    bgTimerWorker = null;
+                    try { worker.terminate(); } catch (e) { /* ignore */ }
+                    fallbackBgTimersToNative();
                 };
                 bgTimerWorker = worker;
             }
-        } catch (e) { /* fallback to setTimeout */ }
+        } catch (e) {
+            bgWorkerDisabled = true;
+        }
         return bgTimerWorker;
     }
 
@@ -1048,14 +1081,24 @@
         const worker = initBgTimerWorker();
         if (worker) {
             const id = bgTimerSeq++;
-            bgTimerCallbacks.set(id, () => {
-                if (!cancelled) callback();
+            bgTimerCallbacks.set(id, {
+                fireAt: performance.now() + delayMs,
+                callback: () => {
+                    if (!cancelled) callback();
+                }
             });
-            worker.postMessage({ type: 'set', id, delay: delayMs });
-            return () => {
-                cancelled = true;
+            try {
+                worker.postMessage({ type: 'set', id, delay: delayMs });
+                return () => {
+                    cancelled = true;
+                    bgTimerCallbacks.delete(id);
+                };
+            } catch (e) {
                 bgTimerCallbacks.delete(id);
-            };
+                bgWorkerDisabled = true;
+                bgTimerWorker = null;
+                try { worker.terminate(); } catch (err) { /* ignore */ }
+            }
         }
         const tid = setTimeout(() => {
             if (!cancelled) callback();
@@ -1391,8 +1434,19 @@
                 log(msg);
                 return;
             }
-            modelSelectList.innerHTML = '<option value="">-- 请选择获取到的模型 --</option>' +
-                models.map(id => `<option value="${id}">${id}</option>`).join('');
+            const frag = document.createDocumentFragment();
+            const placeholderOpt = document.createElement('option');
+            placeholderOpt.value = '';
+            placeholderOpt.textContent = '-- 请选择获取到的模型 --';
+            frag.appendChild(placeholderOpt);
+            for (const id of models) {
+                const opt = document.createElement('option');
+                opt.value = id;
+                opt.textContent = id;
+                frag.appendChild(opt);
+            }
+            modelSelectList.textContent = '';
+            modelSelectList.appendChild(frag);
             modelSelectList.classList.remove('hidden');
             if (!apiModelInput.value.trim()) {
                 apiModelInput.value = models[0];
@@ -1517,8 +1571,8 @@
     resetAttemptedButton.addEventListener('click', () => {
         if (!window.confirm('清除当前课程、本浏览器标签页中的已尝试知识点记录？')) return;
         attemptedMasteryItems.clear();
-        writeSessionStorage(attemptedItemsStorageKey, '[]');
-        removeSessionStorage(activeItemStorageKey);
+        writeSessionStorage(getAttemptedItemsStorageKey(), '[]');
+        removeSessionStorage(getActiveItemStorageKey());
         updateStatusBar();
         log('已清除本页尝试记录。');
     });
@@ -1657,6 +1711,12 @@
     }
 
     function refreshOcsPolicyStatus() {
+        const pageKind = detectPageKind();
+        if (pageKind === 'unsupported' && !autoMode) {
+            applyOcsShieldStyle(false);
+            updateStatusBar('OCS: 待机');
+            return { shouldYield: false };
+        }
         const mode = ocsConflictSelect.value;
         if (mode === 'off') {
             applyOcsShieldStyle(false);
@@ -1739,16 +1799,17 @@
     }
 
     function markActiveMasteryItemAttempted(resultSummary = null) {
-        const activeItemKey = readSessionStorage(activeItemStorageKey);
+        const activeKey = getActiveItemStorageKey();
+        const activeItemKey = readSessionStorage(activeKey);
         if (!activeItemKey) return;
         if (!isCurrentMasteryItemKey(activeItemKey)) {
-            removeSessionStorage(activeItemStorageKey);
+            removeSessionStorage(activeKey);
             toggleAutoMode(false, '检测到旧版知识点标识，已暂停以避免把结果记到错误卡片；请返回掌握度页面后重新开始。');
             return;
         }
         attemptedMasteryItems.add(activeItemKey);
-        writeSessionStorage(attemptedItemsStorageKey, JSON.stringify([...attemptedMasteryItems]));
-        removeSessionStorage(activeItemStorageKey);
+        writeSessionStorage(getAttemptedItemsStorageKey(), JSON.stringify([...attemptedMasteryItems]));
+        removeSessionStorage(activeKey);
         updateStatusBar();
         if (resultSummary) {
             const fullScore = resultSummary.score >= 100 && resultSummary.correct === resultSummary.total;
@@ -1843,59 +1904,49 @@
             const msg = '错误: 题库 URL 为空。';
             setInlineFeedback(quizbankTestResultEl, 'err', msg);
             log(msg);
-            return;
+            return false;
         }
         setInlineFeedback(quizbankTestResultEl, 'info', '正在加载题库...');
         log('正在从 Gist/URL 加载题库...');
         quizBank = [];
         quizBankExactMap = new Map();
         answerCache.clear();
-        GM_xmlhttpRequest({
-            method: 'GET',
-            url,
-            timeout: 15000,
-            onload: (response) => {
-                if (response.status === 200) {
-                    try {
-                        const data = JSON.parse(response.responseText);
-                        if (Array.isArray(data)) {
-                            quizBank = data
-                                .filter(item => item && item.q && item.a)
-                                .map(item => ({ ...item, _normQ: normalizeQuestionText(item.q) }));
-                            for (const item of quizBank) {
-                                if (!quizBankExactMap.has(item._normQ)) quizBankExactMap.set(item._normQ, item.a);
-                            }
-                            answerCache.clear();
-                            const okMsg = `题库加载成功！共 ${quizBank.length} 条有效记录。`;
-                            setInlineFeedback(quizbankTestResultEl, 'ok', okMsg);
-                            log(okMsg);
-                        } else {
-                            const msg = '错误: 题库格式不是 JSON 数组。';
-                            setInlineFeedback(quizbankTestResultEl, 'err', msg);
-                            log(msg);
-                        }
-                    } catch (e) {
-                        const msg = `题库 JSON 解析失败: ${e.message}`;
-                        setInlineFeedback(quizbankTestResultEl, 'err', msg);
-                        log(msg);
+        const response = await gmRequest({ method: 'GET', url, timeout: 15000 });
+        if (response.status === 200) {
+            try {
+                const data = JSON.parse(response.text);
+                if (Array.isArray(data)) {
+                    quizBank = data
+                        .filter(item => item && item.q && item.a)
+                        .map(item => ({ ...item, _normQ: normalizeQuestionText(item.q) }));
+                    for (const item of quizBank) {
+                        if (!quizBankExactMap.has(item._normQ)) quizBankExactMap.set(item._normQ, item.a);
                     }
-                } else {
-                    const msg = `题库加载失败: ${response.status} ${response.statusText}`;
-                    setInlineFeedback(quizbankTestResultEl, 'err', msg);
-                    log(msg);
+                    answerCache.clear();
+                    const okMsg = `题库加载成功！共 ${quizBank.length} 条有效记录。`;
+                    setInlineFeedback(quizbankTestResultEl, 'ok', okMsg);
+                    log(okMsg);
+                    return true;
                 }
-            },
-            onerror: (err) => {
-                const msg = `题库请求错误: ${err.statusText || 'Network Error'}`;
+                const msg = '错误: 题库格式不是 JSON 数组。';
                 setInlineFeedback(quizbankTestResultEl, 'err', msg);
                 log(msg);
-            },
-            ontimeout: () => {
-                const msg = '题库请求超时。';
+                return false;
+            } catch (e) {
+                const msg = `题库 JSON 解析失败: ${e.message}`;
                 setInlineFeedback(quizbankTestResultEl, 'err', msg);
                 log(msg);
+                return false;
             }
-        });
+        }
+        const msg = response.timeout
+            ? '题库请求超时。'
+            : (response.networkError
+                ? `题库请求错误: ${response.statusText || 'Network Error'}`
+                : `题库加载失败: ${response.status} ${response.statusText}`);
+        setInlineFeedback(quizbankTestResultEl, 'err', msg);
+        log(msg);
+        return false;
     }
 
     // --- 12. 联网搜索模块 ---
@@ -1985,30 +2036,7 @@
         return { results: [], source: 'local' };
     }
 
-    async function searchDeepSeekTools(baseUrl, apiKey, query) {
-        const cleaned = cleanSearchQuery(query);
-        if (!cleaned || !apiKey) return { results: [], source: 'DeepSeek' };
-        const root = String(baseUrl || 'https://api.deepseek.com/v1').trim().replace(/\/chat\/completions\/?$/i, '').replace(/\/+$/, '');
-        const res = await gmRequest({
-            method: 'POST',
-            url: `${root}/tools/search`,
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
-            data: JSON.stringify({ query: cleaned, count: 5, need_content: false }),
-            timeout: 8000
-        });
-        if (!res.ok || !res.text) return { results: [], source: 'DeepSeek' };
-        try {
-            const json = JSON.parse(res.text);
-            const list = Array.isArray(json.results) ? json.results : [];
-            const results = list.slice(0, 3).map(it => ({
-                title: String(it.title || '').trim(),
-                snippet: String(it.summary || it.snippet || '').trim().slice(0, 200)
-            })).filter(it => it.title || it.snippet);
-            return { results, source: 'DeepSeek搜索' };
-        } catch (e) {
-            return { results: [], source: 'DeepSeek' };
-        }
-    }
+
 
     async function searchThirdPartyApi(searchMode, apiKey, query) {
         const cleaned = cleanSearchQuery(query);
@@ -2081,15 +2109,7 @@
                 if (providerKey === 'zhipu' || providerKey === 'gemini') {
                     return { results: [], source: `${API_PROVIDERS[providerKey].name}原生联网`, useNativeInChat: true };
                 }
-                if (providerKey === 'deepseek') {
-                    const key = apiKeyInput.value.trim();
-                    const url = apiUrlInput.value.trim() || API_PROVIDERS.deepseek.defaultUrl;
-                    const dsRes = await searchDeepSeekTools(url, key, question);
-                    if (dsRes.results.length > 0) return { ...dsRes, useNativeInChat: false };
-                    log('DeepSeek 原生搜索无结果，自动降级为免费搜题增强...');
-                } else {
-                    log(`${API_PROVIDERS[providerKey]?.name || providerKey} 无原生联网接口，自动转为免费搜题增强...`);
-                }
+                log(`${API_PROVIDERS[providerKey]?.name || providerKey} 无原生联网接口，自动转为免费搜题增强...`);
             } else {
                 log('免费模式自动使用免费搜题增强...');
             }
@@ -2162,8 +2182,8 @@
         const isSingleChoice = questionType === '单选题' || questionType === '判断题';
 
         // 2. 仅当全部由合法选项字母及分隔符组成，且符合题型长度时才直接提取（避免误判英文句子或选项文本）
-        if (/^[A-Za-z\s,，、.;；]+$/.test(text)) {
-            const compact = text.replace(/[\s,，、.;；]+/g, '').toUpperCase();
+        if (/^[A-Za-z\s,，、/.;；]+$/.test(text)) {
+            const compact = text.replace(/[\s,，、/.;；]+/g, '').toUpperCase();
             const allValid = compact.length > 0 && [...compact].every(isValidLetter);
             if (allValid && (isSingleChoice ? compact.length === 1 : compact.length <= optionCount)) {
                 const direct = filterLetters(compact);
@@ -2196,7 +2216,8 @@
             const matchedIndices = [];
             optionsText.forEach((opt, idx) => {
                 const cleanOpt = String(opt || '').replace(/\s+/g, '').toLowerCase();
-                if (cleanOpt.length >= 2 && (cleanText === cleanOpt || cleanText.includes(cleanOpt) || cleanOpt.includes(cleanText))) {
+                const subMatch = cleanText.length >= 2 && cleanText.length >= Math.ceil(cleanOpt.length * 0.5) && cleanOpt.includes(cleanText);
+                if (cleanOpt.length >= 2 && (cleanText === cleanOpt || cleanText.includes(cleanOpt) || subMatch)) {
                     matchedIndices.push(String.fromCharCode(65 + idx));
                 }
             });
@@ -2300,11 +2321,12 @@
         return result.answer;
     }
 
-    async function runWithConcurrency(items, concurrency, worker) {
+    async function runWithConcurrency(items, concurrency, worker, shouldAbort = null) {
         const results = new Array(items.length);
         let cursor = 0;
         async function runner() {
             while (cursor < items.length) {
+                if (shouldAbort && shouldAbort()) break;
                 const idx = cursor++;
                 results[idx] = await worker(items[idx], idx);
             }
@@ -2351,8 +2373,8 @@
         }
         if (resultMap.size > 0) return resultMap;
 
-        // 3. 紧凑格式与行式格式（如 "1:A 2:BC"、"1. A\n2. B"、"第1题：A"）
-        const compactRegex = /(?:第\s*)?(\d+)\s*(?:题)?\s*[:：.、\-]\s*([A-Za-z]+|对|错|正确|错误)/g;
+        // 3. 紧凑格式与行式格式（如 "1:A 2:BC"、"1: A, B 2: C"、"1. A、B、D\n2. 正确"、"第1题：A/B/C"）
+        const compactRegex = /(?:第\s*)?(\d+)\s*(?:题)?\s*[:：.、\-]\s*(对|错|正确|错误|[A-Za-z](?:[ \t,，、/与和]*[A-Za-z])*)(?=\s*(?:(?:第\s*)?\d+\s*(?:题)?\s*[:：.、\-]|[\r\n.;；,，]|$))/g;
         let cm;
         while ((cm = compactRegex.exec(cleaned)) !== null) {
             recordAnswer(cm[1], cm[2]);
@@ -2360,7 +2382,7 @@
         return resultMap;
     }
 
-    async function callAiApiBatch(batchItems, aiMode) {
+    async function callAiApiBatch(batchItems, aiMode, shouldAbort = null) {
         const effectiveProviderKey = aiMode === 'free' ? 'zhipu' : providerSelect.value;
 
         const blocks = batchItems.map(item => {
@@ -2403,14 +2425,16 @@
                 nativeSearch: batchItems.some(it => it.searchContext?.useNativeInChat)
             });
             if (payload.max_tokens) payload.max_tokens = batchMaxTokens;
-            if (payload.generationConfig) payload.generationConfig.maxOutputTokens = batchMaxTokens;
+            if (payload.generationConfig) payload.generationConfig.maxOutputTokens = Math.max(payload.generationConfig.maxOutputTokens || 0, batchMaxTokens);
             data = JSON.stringify(payload);
         }
 
         const retryDelays = [1500, 3000, 5000];
         let parseRetryCount = 0;
         for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
+            if (shouldAbort && shouldAbort()) return new Map();
             const res = await gmRequest({ method: 'POST', url, headers, data, timeout: 30000 });
+            if (shouldAbort && shouldAbort()) return new Map();
             if (res.ok && res.text) {
                 let snippet = '';
                 try {
@@ -2426,6 +2450,7 @@
                 if (parseRetryCount >= 1) break;
                 parseRetryCount++;
                 await waitForActiveTime(1500);
+                if (shouldAbort && shouldAbort()) return new Map();
                 continue;
             }
             if (attempt < retryDelays.length) {
@@ -2433,6 +2458,7 @@
                 if (!retryable) break;
                 log(`批量 AI 请求波动 (${res.status || res.statusText})，${retryDelays[attempt] / 1000} 秒后重试...`);
                 await waitForActiveTime(retryDelays[attempt]);
+                if (shouldAbort && shouldAbort()) return new Map();
             }
         }
         return new Map();
@@ -2509,10 +2535,11 @@
     }
 
     // --- 14. 答题页、结算页与列表页核心逻辑 ---
-    async function processTestPage() {
+    async function processTestPage(epoch = runEpoch) {
+        const isStale = () => !autoMode || epoch !== runEpoch;
         log('进入答题页面，开始处理...');
         let firstQuestionReady = false;
-        for (let attempt = 1; attempt <= 2 && autoMode; attempt++) {
+        for (let attempt = 1; attempt <= 2 && !isStale(); attempt++) {
             try {
                 await waitForQuestionChange('1', attempt === 1 ? 10000 : 5000);
                 firstQuestionReady = true;
@@ -2521,7 +2548,7 @@
                 log(`第 1 题加载等待第 ${attempt} 次失败: ${e.message}`);
             }
         }
-        if (!autoMode) return;
+        if (isStale()) return;
         if (!firstQuestionReady) {
             toggleAutoMode(false, '连续等待第 1 题超时，请检查页面加载后再继续。');
             return;
@@ -2565,9 +2592,12 @@
                 if (aiModeToUse) {
                     log(`已一次性采集 ${needAiList.length} 道未答题，正在并发联网并批量请求 AI...`);
                     await runWithConcurrency(needAiList, 3, async (it) => {
+                        if (isStale()) return;
                         it.searchContext = await runWebSearch(it.questionTitle, aiModeToUse);
-                    });
-                    const batchResultMap = await callAiApiBatch(needAiList, aiModeToUse);
+                    }, isStale);
+                    if (isStale()) return;
+                    const batchResultMap = await callAiApiBatch(needAiList, aiModeToUse, isStale);
+                    if (isStale()) return;
                     if (batchResultMap.size > 0) {
                         usedBatchPrefetch = true;
                         for (const it of needAiList) {
@@ -2584,7 +2614,7 @@
 
         const unansweredQuestionNumbers = new Set();
         for (const questionEl of questionItems) {
-            if (!autoMode) { log('自动答题已停止。'); return; }
+            if (isStale()) { log('自动答题已停止或页面已切换。'); return; }
 
             const ocsCheck = refreshOcsPolicyStatus();
             if (ocsCheck.shouldYield) {
@@ -2602,7 +2632,9 @@
 
             try {
                 await waitForQuestionChange(questionNumber);
+                if (isStale()) return;
                 await waitForActiveTime(300);
+                if (isStale()) return;
                 const visibleExamItem = Array.from(document.querySelectorAll('.exam-item')).find(el => el.offsetHeight > 0);
                 const questionContainer = visibleExamItem?.querySelector('.question-item')
                     || document.querySelector('.exam-item:not([style*="display: none"]) .question-item');
@@ -2616,6 +2648,7 @@
                 log(`题目 (${questionType}): ${questionTitle}`);
 
                 const answer = await getAnswer(questionTitle, optionsText, questionType);
+                if (isStale()) return;
                 const answerText = String(answer || '').trim().toUpperCase();
                 const answerLetters = answerText.replace(/[^A-Z]/g, '');
                 const requestedIndices = [...new Set([...answerLetters].map(char => char.charCodeAt(0) - 65))];
@@ -2683,14 +2716,16 @@
                 if (!usedBatchPrefetch && (modeSelect.value === 'free' || (modeSelect.value === 'quizbank' && fallbackAiCheckbox.checked))) {
                     log('避免 API 速率限制，等待 2 秒...');
                     await waitForActiveTime(2000);
+                    if (isStale()) return;
                 }
             } catch (err) {
+                if (isStale()) return;
                 log(`处理第 ${questionNumber} 题时出错: ${err.message}, 标记为未完成并跳过。`);
                 unansweredQuestionNumbers.add(questionNumber);
             }
         }
 
-        if (!autoMode) return;
+        if (isStale()) return;
         if (unansweredQuestionNumbers.size > 0) {
             const numbers = [...unansweredQuestionNumbers].join('、');
             toggleAutoMode(false, `第 ${numbers} 题未答或未通过选择校验，已暂停；请人工检查后再提交。`);
@@ -2766,18 +2801,19 @@
         return { score, total, correct };
     }
 
-    async function processResultsPage() {
-        if (!autoMode) return;
+    async function processResultsPage(epoch = runEpoch) {
+        const isStale = () => !autoMode || epoch !== runEpoch;
+        if (isStale()) return;
         log('进入结算页面，等待读取掌握度和答题统计...');
 
         const settleStartedAt = getActiveTime();
         let resultSummary = null;
-        while (autoMode && getActiveTime() - settleStartedAt < 10000) {
+        while (!isStale() && getActiveTime() - settleStartedAt < 10000) {
             resultSummary = readExerciseResultSummary();
             if (resultSummary) break;
             await waitForActiveTime(250);
         }
-        if (!autoMode) return;
+        if (isStale()) return;
         if (resultSummary) {
             log(`结算结果已读取：掌握度 ${resultSummary.score}%，答对 ${resultSummary.correct}/${resultSummary.total} 题。`);
         } else {
@@ -2788,12 +2824,12 @@
 
         const backButtonStartedAt = getActiveTime();
         let backButton = null;
-        while (autoMode && getActiveTime() - backButtonStartedAt < 10000) {
+        while (!isStale() && getActiveTime() - backButtonStartedAt < 10000) {
             backButton = document.querySelector('.backup-icon');
             if (backButton) break;
             await waitForActiveTime(250);
         }
-        if (!autoMode) return;
+        if (isStale()) return;
         if (backButton) {
             reliableClick(backButton);
             log('已返回掌握度页面，等待状态刷新...');
@@ -2818,9 +2854,10 @@
         return null;
     }
 
-    async function findAndScrollToIncompleteItem() {
+    async function findAndScrollToIncompleteItem(epoch = runEpoch) {
+        const isStale = () => !autoMode || epoch !== runEpoch;
         await waitForActiveTime(1000);
-        if (!autoMode) return;
+        if (isStale()) return;
 
         const stopCondition = stopConditionSelect.value;
         const eligibleSelector = stopCondition === 'gray' ? '.item-box.gray' : '.item-box.gray, .item-box.pink';
@@ -2886,9 +2923,11 @@
         const checkInterval = 100;
         if (!popoverButton) {
             await waitForActiveTime(500);
+            if (isStale()) return;
             const firstWaitStartedAt = getActiveTime();
-            while (getActiveTime() - firstWaitStartedAt < maxWaitTime) {
+            while (!isStale() && getActiveTime() - firstWaitStartedAt < maxWaitTime) {
                 await waitForActiveTime(checkInterval);
+                if (isStale()) return;
                 const found = findMatchingPopoverButton(itemName);
                 if (found) {
                     popoverButton = found.btn;
@@ -2899,13 +2938,17 @@
         }
 
         if (!popoverButton) {
+            if (isStale()) return;
             log('首次点击未触发匹配弹窗，再次尝试...');
             await waitForActiveTime(300);
+            if (isStale()) return;
             reliableClick(triggerElement);
             await waitForActiveTime(500);
+            if (isStale()) return;
             const retryWaitStartedAt = getActiveTime();
-            while (getActiveTime() - retryWaitStartedAt < maxWaitTime) {
+            while (!isStale() && getActiveTime() - retryWaitStartedAt < maxWaitTime) {
                 await waitForActiveTime(checkInterval);
+                if (isStale()) return;
                 const found = findMatchingPopoverButton(itemName);
                 if (found) {
                     popoverButton = found.btn;
@@ -2915,10 +2958,12 @@
             }
         }
 
+        if (isStale()) return;
         if (popoverButton) {
             log('已找到【提升掌握度/去提升】按钮，正在点击...');
             await waitForActiveTime(300);
-            writeSessionStorage(activeItemStorageKey, targetItemKey);
+            if (isStale()) return;
+            writeSessionStorage(getActiveItemStorageKey(), targetItemKey);
             reliableClick(popoverButton);
             log('已点击进入练习页面！');
         } else {
@@ -2953,19 +2998,22 @@
         }
 
         mainLoopRunning = true;
+        const epoch = runEpoch;
         try {
             const pageKind = detectPageKind();
             if (pageKind === 'mastery') {
-                await findAndScrollToIncompleteItem();
+                await findAndScrollToIncompleteItem(epoch);
             } else if (pageKind === 'exam') {
-                await processTestPage();
+                await processTestPage(epoch);
             } else if (pageKind === 'result') {
-                await processResultsPage();
+                await processResultsPage(epoch);
             } else {
                 toggleAutoMode(false, '当前页面不在掌握度支持范围内，已暂停。');
             }
         } catch (error) {
-            toggleAutoMode(false, `主流程异常：${error.message}`);
+            if (epoch === runEpoch) {
+                toggleAutoMode(false, `主流程异常：${error.message}`);
+            }
         } finally {
             mainLoopRunning = false;
             if (mainLoopPending && autoMode) {
@@ -2982,10 +3030,12 @@
     }
 
     function toggleAutoMode(start, reason = '') {
+        runEpoch++;
         autoMode = Boolean(start);
-        writeSessionStorage(autoModeStorageKey, autoMode ? '1' : '0');
+        writeSessionStorage(getAutoModeStorageKey(), autoMode ? '1' : '0');
         refreshHostVisibility();
         updateAutoModeButton();
+        refreshOcsPolicyStatus();
         if (autoMode) {
             interruptBanner.classList.add('hidden');
             startBackgroundKeepalive();
@@ -3004,11 +3054,37 @@
     }
 
     // --- 15. 路由变化监听（History Hook + 按需显隐） ---
+    function syncCourseContext() {
+        const queryCourseId = new URLSearchParams(window.location.search).get('recruitAndCourseId');
+        let nextRunId = currentCourseRunId;
+        if (queryCourseId) {
+            nextRunId = queryCourseId;
+            hasExplicitCourseId = true;
+        } else if (!hasExplicitCourseId) {
+            nextRunId = window.location.pathname;
+        }
+        if (nextRunId === currentCourseRunId) return;
+
+        currentCourseRunId = nextRunId;
+        attemptedMasteryItems = new Set(readSessionArray(getAttemptedItemsStorageKey()).filter(isCurrentMasteryItemKey));
+        if (autoMode) {
+            writeSessionStorage(getAutoModeStorageKey(), '1');
+        } else {
+            autoMode = readSessionStorage(getAutoModeStorageKey()) === '1';
+        }
+        updateAutoModeButton();
+    }
+
     let lastUrl = location.href;
     function handleRouteChange() {
         const url = location.href;
         if (url === lastUrl) return;
         lastUrl = url;
+        runEpoch++;
+        if (!document.title.startsWith('【需处理】')) {
+            originalTitle = document.title;
+        }
+        syncCourseContext();
         log(`页面路由已变化: ${location.pathname}`);
         refreshHostVisibility();
         refreshOcsPolicyStatus();
@@ -3034,15 +3110,41 @@
 
     // 仅供自动化测试导入纯函数
     if (typeof window.__ZHS_TEST_MODE__ !== 'undefined') {
-        window.__ZHS_TEST_EXPORTS__ = { extractAnswerLetters, detectPageKind, parseBatchAiResponse, API_PROVIDERS };
+        window.__ZHS_TEST_EXPORTS__ = {
+            extractAnswerLetters,
+            detectPageKind,
+            parseBatchAiResponse,
+            API_PROVIDERS,
+            syncCourseContext,
+            refreshOcsPolicyStatus,
+            fetchQuizBank,
+            scheduleActiveTimeout,
+            fetchAvailableModels,
+            runWithConcurrency,
+            callAiApiBatch,
+            runWebSearch,
+            getCurrentCourseRunId: () => currentCourseRunId,
+            getAttemptedCount: () => attemptedMasteryItems.size,
+            getQuizBankLength: () => quizBank.length,
+            setProviderAndModel: (provider, url, key, model) => {
+                providerSelect.value = provider;
+                apiUrlInput.value = url;
+                apiKeyInput.value = key;
+                apiModelInput.value = model;
+            },
+            setSearchMode: (mode) => { searchModeSelect.value = mode; },
+            setOcsConflictMode: (mode) => { ocsConflictSelect.value = mode; },
+            setQuizBankUrl: (url) => { quizbankUrlInput.value = url; },
+            getModelSelectList: () => modelSelectList
+        };
     }
 
-    function onPageReady() {
+    async function onPageReady() {
         refreshHostVisibility();
         log('AI 答题脚本 v2.3.0 已加载。');
         refreshOcsPolicyStatus();
         if (GM_getValue('answer_mode', 'free') === 'quizbank' && GM_getValue('quizbank_url', '')) {
-            fetchQuizBank();
+            await fetchQuizBank();
         }
         if (autoMode) {
             log('检测到本标签页上次运行状态，正在恢复任务...');
