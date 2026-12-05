@@ -149,20 +149,14 @@
 
 ## 运行示例
 
-<details>
-<summary>点击查看界面与答题示例截图</summary>
+**主页控制面板与批量日志**
+<img src="./assets/preview-home.png" width="760" alt="主页控制面板示例" />
 
-**答题过程**  
-<img src="https://scriptcat.org/api/v2/resource/image/bBvcNGmnDXyWI0vV" width="700" alt="答题示例 01" />  
-<img src="https://scriptcat.org/api/v2/resource/image/jl073ZWgelMJMTDU" width="700" alt="答题示例 02" />
+**配置页（动态拉取模型 · 就地反馈 · 通俗说明）**
+<img src="./assets/preview-settings.png" width="760" alt="配置面板示例" />
 
-**脚本控制面板**  
-<img src="https://scriptcat.org/api/v2/resource/image/6lqn1FtYDNRmno5O" width="700" alt="面板示例" />
-
-**多掌握度页面适配**  
-<img src="https://scriptcat.org/api/v2/resource/image/vfh3E7ybVURLHrSX" width="700" alt="掌握度页面适配示例" />
-
-</details>
+**答题页面与右下角外光晕悬浮胶囊**
+<img src="./assets/preview-exam-capsule.png" width="760" alt="答题页与悬浮胶囊示例" />
 
 ---
 
