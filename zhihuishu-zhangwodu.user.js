@@ -106,7 +106,7 @@
         deepseek: {
             name: 'DeepSeek',
             defaultUrl: 'https://api.deepseek.com/v1/chat/completions',
-            supportsNativeSearch: false,
+            supportsNativeSearch: true,
             supportsModelFetch: true,
             buildUrl: (baseUrl) => normalizeOpenAiChatUrl(baseUrl, 'https://api.deepseek.com/v1/chat/completions'),
             buildModelsUrl: (baseUrl) => deriveModelsEndpoint(baseUrl, 'https://api.deepseek.com/v1/chat/completions'),
@@ -253,7 +253,7 @@
 
     const SEARCH_HINTS = {
         local: '无需任何 Key，自动用 Bing / 360 / 百度百科查资料再交给 AI 判断。',
-        native: '直接开启当前 AI 服务商自带联网（仅 智谱 / Gemini 支持，其余自动转免费搜题）。',
+        native: '直接开启当前 AI 服务商自带联网（仅 DeepSeek / 智谱 / Gemini 支持，其余自动转免费搜题）。',
         bocha: '使用博查搜索接口，需填博查 Key，中文课程题检索准确度高。',
         tavily: '使用 Tavily 搜索接口，需填 Tavily Key，适合英文与综合检索。',
         serper: '使用 Serper (Google) 接口，需填 Serper Key。',
@@ -262,7 +262,7 @@
 
     const OCS_HINTS = {
         yield: '发现 OCS 等答题脚本在运行就自动暂停，避免两边抢点击导致出错。',
-        block: '在本页面隐藏 OCS 悬浮窗并由本脚本主导答题，不改动 OCS 本身设置。',
+        block: '在本页面隐藏 OCS 悬浮窗与提示气泡并由本脚本主导（不修改 OCS 配置；若 OCS 仍在后台搜题抢答，请在 OCS 中关闭智慧树答题或改用自动避让）。',
         off: '不做任何检测与隐藏（确认未启用其他答题脚本时可选）。'
     };
 
@@ -804,7 +804,7 @@
                     <div class="input-group">
                         <select id="search-mode">
                             <option value="local">免费搜题增强（推荐·免配置）</option>
-                            <option value="native">使用 AI 自带联网（智谱/Gemini）</option>
+                            <option value="native">使用 AI 自带联网（DeepSeek/智谱/Gemini）</option>
                             <option value="bocha">博查联网搜索（需填 Key·中文更准）</option>
                             <option value="tavily">Tavily 联网搜索（需填 Key）</option>
                             <option value="serper">Google 联网搜索 / Serper（需填 Key）</option>
@@ -879,7 +879,7 @@
                     <div class="section-title"><span>2. 联网搜索怎么选</span></div>
                     <ul class="help-list">
                         <li><b>免费搜题增强（默认）</b>：不花钱也不用填 Key，自动搜 Bing / 360 / 百科后发给 AI。</li>
-                        <li><b>AI 自带联网</b>：仅使用 智谱 / Gemini 时直接开启服务商自带联网。</li>
+                        <li><b>AI 自带联网</b>：仅使用 DeepSeek / 智谱 / Gemini 时直接开启服务商自带联网。</li>
                         <li><b>博查 / Tavily / Serper</b>：适合已有搜索 Key 的进阶用户。</li>
                     </ul>
                 </div>
@@ -1683,8 +1683,35 @@
         '.ocs-container',
         '[id^="ocs-"]',
         '[class*="ocs-panel"]',
-        'container-element'
+        '[class*="ocs-container"]',
+        '[class*="ocs-message"]',
+        'container-element',
+        'message-element',
+        'modal-element',
+        'script-panel-element',
+        'ocs-panel',
+        'ocs-root'
     ];
+    const OCS_SHADOW_INNER_SELECTOR = 'container-element, message-element, modal-element, script-panel-element, .ocs-container, [class*="ocs-"]';
+
+    function findOcsShadowHosts() {
+        const hosts = [];
+        const candidates = [
+            ...(document.body?.children ? Array.from(document.body.children) : []),
+            ...(document.documentElement?.children ? Array.from(document.documentElement.children) : [])
+        ];
+        const seen = new Set();
+        for (const el of candidates) {
+            if (!el || seen.has(el) || el.id === 'zhs-ai-helper-host') continue;
+            seen.add(el);
+            try {
+                if (el.shadowRoot && el.shadowRoot.querySelector(OCS_SHADOW_INNER_SELECTOR)) {
+                    hosts.push(el);
+                }
+            } catch (e) { /* ignore */ }
+        }
+        return hosts;
+    }
 
     function detectOcsPresence() {
         for (const selector of OCS_SELECTORS) {
@@ -1696,6 +1723,15 @@
                     return { detected: true, visible, selector };
                 }
             } catch (e) { /* ignore */ }
+        }
+        for (const host of findOcsShadowHosts()) {
+            try {
+                const style = window.getComputedStyle(host);
+                const visible = style.display !== 'none' && style.visibility !== 'hidden';
+                return { detected: true, visible, selector: `${host.tagName?.toLowerCase() || 'shadow'}#shadow` };
+            } catch (e) {
+                return { detected: true, visible: true, selector: 'ocs-shadow-host' };
+            }
         }
         try {
             if (typeof unsafeWindow !== 'undefined' && (unsafeWindow.OCS || unsafeWindow.$ocs)) {
@@ -1709,13 +1745,21 @@
         const existing = document.getElementById('zhs-ocs-shield-style');
         if (!enable) {
             if (existing) existing.remove();
+            try {
+                document.querySelectorAll('[data-zhs-ocs-shield="1"]').forEach(el => el.removeAttribute('data-zhs-ocs-shield'));
+            } catch (e) { /* ignore */ }
             return;
+        }
+        for (const host of findOcsShadowHosts()) {
+            try {
+                host.setAttribute('data-zhs-ocs-shield', '1');
+            } catch (e) { /* ignore */ }
         }
         if (existing) return;
         const styleEl = document.createElement('style');
         styleEl.id = 'zhs-ocs-shield-style';
         styleEl.textContent = `
-            #ocs-panel, .ocs-container, [id^="ocs-"], [class*="ocs-panel"], container-element {
+            ${OCS_SELECTORS.join(', ')}, [data-zhs-ocs-shield="1"] {
                 display: none !important;
                 visibility: hidden !important;
                 pointer-events: none !important;
@@ -2052,6 +2096,40 @@
 
 
 
+    const deepseekToolsUnsupportedRoots = new Set();
+
+    async function searchDeepSeekTools(baseUrl, apiKey, query) {
+        const cleaned = cleanSearchQuery(query);
+        if (!cleaned || !apiKey) return { results: [], source: 'DeepSeek' };
+        const root = String(baseUrl || 'https://api.deepseek.com/v1').trim().replace(/\/chat\/completions\/?$/i, '').replace(/\/+$/, '');
+        if (deepseekToolsUnsupportedRoots.has(root)) {
+            return { results: [], source: 'DeepSeek', unsupported: true };
+        }
+        const res = await gmRequest({
+            method: 'POST',
+            url: `${root}/tools/search`,
+            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
+            data: JSON.stringify({ query: cleaned, count: 5, need_content: false }),
+            timeout: 8000
+        });
+        if (res.status === 404 || res.status === 405) {
+            deepseekToolsUnsupportedRoots.add(root);
+            return { results: [], source: 'DeepSeek', unsupported: true };
+        }
+        if (!res.ok || !res.text) return { results: [], source: 'DeepSeek' };
+        try {
+            const json = JSON.parse(res.text);
+            const list = Array.isArray(json.results) ? json.results : [];
+            const results = list.slice(0, 3).map(it => ({
+                title: String(it.title || '').trim(),
+                snippet: String(it.summary || it.snippet || '').trim().slice(0, 200)
+            })).filter(it => it.title || it.snippet);
+            return { results, source: 'DeepSeek搜索' };
+        } catch (e) {
+            return { results: [], source: 'DeepSeek' };
+        }
+    }
+
     async function searchThirdPartyApi(searchMode, apiKey, query) {
         const cleaned = cleanSearchQuery(query);
         if (!cleaned || !apiKey) return { results: [], source: searchMode };
@@ -2123,7 +2201,21 @@
                 if (providerKey === 'zhipu' || providerKey === 'gemini') {
                     return { results: [], source: `${API_PROVIDERS[providerKey].name}原生联网`, useNativeInChat: true };
                 }
-                log(`${API_PROVIDERS[providerKey]?.name || providerKey} 无原生联网接口，自动转为免费搜题增强...`);
+                if (providerKey === 'deepseek') {
+                    const key = apiKeyInput.value.trim();
+                    const url = apiUrlInput.value.trim() || API_PROVIDERS.deepseek.defaultUrl;
+                    const dsCacheKey = `deepseek:${cleanSearchQuery(question)}`;
+                    if (searchCache.has(dsCacheKey)) return searchCache.get(dsCacheKey);
+                    const dsRes = await searchDeepSeekTools(url, key, question);
+                    if (dsRes.results.length > 0) {
+                        const out = { ...dsRes, useNativeInChat: false };
+                        setCacheWithLimit(searchCache, dsCacheKey, out);
+                        return out;
+                    }
+                    log(dsRes.unsupported ? '当前 DeepSeek 接口不支持 /tools/search，已熔断并降级为免费搜题增强...' : 'DeepSeek 原生搜索无结果，自动降级为免费搜题增强...');
+                } else {
+                    log(`${API_PROVIDERS[providerKey]?.name || providerKey} 无原生联网接口，自动转为免费搜题增强...`);
+                }
             } else {
                 log('免费模式自动使用免费搜题增强...');
             }
