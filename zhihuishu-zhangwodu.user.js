@@ -4,7 +4,7 @@
 // @homepageURL  https://github.com/Cooanyh/zhihuishu-zhangwodu
 // @supportURL   https://github.com/Cooanyh/zhihuishu-zhangwodu/issues
 // @version      2.3.0
-// @description  全自动完成智慧树掌握度练习。兼容智慧树全子域掌握度页面，中性极简UI，支持硅基流动等多AI服务商与动态获取模型、多源联网搜索(默认免费)、OCS冲突避让或屏蔽、后台续跑及中断弹窗提醒。
+// @description  全自动完成智慧树掌握度练习。兼容智慧树全子域掌握度页面，中性极简UI，支持硅基流动等多AI服务商与动态获取模型、多源联网搜索(默认免费)、OCS冲突检测与排除引导、后台续跑及中断弹窗提醒。
 // @author       Coren
 // @match        https://*.zhihuishu.com/*
 // @exclude      https://passport.zhihuishu.com/*
@@ -261,10 +261,16 @@
     };
 
     const OCS_HINTS = {
-        yield: '发现 OCS 等答题脚本在运行就自动暂停，避免两边抢点击导致出错。',
-        block: '在本页面隐藏 OCS 悬浮窗与提示气泡并由本脚本主导（不修改 OCS 配置；若 OCS 仍在后台搜题抢答，请在 OCS 中关闭智慧树答题或改用自动避让）。',
-        off: '不做任何检测与隐藏（确认未启用其他答题脚本时可选）。'
+        yield: '检测到 OCS 处于活跃状态时自动暂停提醒；由于脚本沙箱隔离无法关闭 OCS 后台搜题，推荐点下方按钮复制排除规则，在脚本管理器中对 OCS 排除掌握度页面。',
+        off: '不做检测（已在脚本管理器中排除 OCS 或未安装时可选）。'
     };
+
+    const OCS_EXCLUDE_RULES = [
+        'https://*.zhihuishu.com/study/mastery*',
+        'https://*.zhihuishu.com/study/analysis*',
+        'https://*.zhihuishu.com/exam*',
+        'https://*.zhihuishu.com/pointOfMastery*'
+    ].join('\n');
 
     const STOP_HINTS = {
         gray: '只刷尚未掌握的「遗漏点」，跳过「薄弱点」「一般」「较好」「免考」。',
@@ -848,13 +854,16 @@
                         <span class="hint-line" id="stop-condition-hint"></span>
                     </div>
                     <div class="input-group">
-                        <label for="ocs-conflict-mode">与 OCS 等其他脚本同时运行怎么处理</label>
+                        <div class="section-title">
+                            <label for="ocs-conflict-mode" style="margin: 0;">与 OCS 等其他脚本同时运行怎么处理</label>
+                            <button type="button" class="btn-xs" id="copy-ocs-exclude-btn">一键复制排除规则</button>
+                        </div>
                         <select id="ocs-conflict-mode">
-                            <option value="yield">自动避让（推荐·检测到对方就暂停）</option>
-                            <option value="block">隐藏对方悬浮窗并由本脚本主导</option>
-                            <option value="off">不检测（确认没装其他脚本时选）</option>
+                            <option value="yield">检测到时自动暂停提醒（推荐）</option>
+                            <option value="off">不检测（已排除 OCS 或未安装）</option>
                         </select>
                         <span class="hint-line" id="ocs-mode-hint"></span>
+                        <div id="ocs-copy-result" class="inline-feedback hidden"></div>
                     </div>
                     <label class="toggle-row" style="padding: 6px 8px;">
                         <span style="font-size: 12px;">助手胶囊外散流光</span>
@@ -933,6 +942,8 @@
     const searchApiKeyInput = $('search-api-key');
     const ocsConflictSelect = $('ocs-conflict-mode');
     const ocsModeHintEl = $('ocs-mode-hint');
+    const copyOcsExcludeBtn = $('copy-ocs-exclude-btn');
+    const ocsCopyResultEl = $('ocs-copy-result');
     const stopConditionSelect = $('stop-condition');
     const stopConditionHintEl = $('stop-condition-hint');
     const capsuleGlowCheckbox = $('capsule-glow');
@@ -1301,7 +1312,12 @@
     // --- 7. 配置加载与动态模型拉取 ---
     modeSelect.value = GM_getValue('answer_mode', 'free');
     searchModeSelect.value = GM_getValue('search_mode', 'local');
-    ocsConflictSelect.value = GM_getValue('ocs_conflict_mode', 'yield');
+    let savedOcsMode = GM_getValue('ocs_conflict_mode', 'yield');
+    if (savedOcsMode !== 'yield' && savedOcsMode !== 'off') {
+        savedOcsMode = 'yield';
+        GM_setValue('ocs_conflict_mode', savedOcsMode);
+    }
+    ocsConflictSelect.value = savedOcsMode;
     capsuleGlowCheckbox.checked = GM_getValue('capsule_glow', true);
     toggleButton.classList.toggle('glow-on', capsuleGlowCheckbox.checked);
 
@@ -1520,6 +1536,34 @@
         GM_setValue('ocs_conflict_mode', ocsConflictSelect.value);
         updateUIVisibility();
         refreshOcsPolicyStatus();
+    });
+
+    copyOcsExcludeBtn.addEventListener('click', async () => {
+        let copied = false;
+        try {
+            if (navigator?.clipboard?.writeText) {
+                await navigator.clipboard.writeText(OCS_EXCLUDE_RULES);
+                copied = true;
+            }
+        } catch (e) { /* fallback below */ }
+        if (!copied) {
+            try {
+                const ta = document.createElement('textarea');
+                ta.value = OCS_EXCLUDE_RULES;
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.select();
+                copied = document.execCommand('copy');
+                ta.remove();
+            } catch (e) { /* ignore */ }
+        }
+        if (copied) {
+            setInlineFeedback(ocsCopyResultEl, 'ok', '已复制 4 条排除规则！打开 ScriptCat / Tampermonkey → OCS 设置 →「用户排除」粘贴保存即可（不影响正常看课）。');
+            log('已复制 OCS 掌握度页面排除规则到剪贴板。');
+        } else {
+            setInlineFeedback(ocsCopyResultEl, 'err', '自动复制受限，请参考帮助文档手动复制排除规则。');
+        }
     });
 
     capsuleGlowCheckbox.addEventListener('change', () => {
@@ -1741,56 +1785,21 @@
         return { detected: false, visible: false, selector: '' };
     }
 
-    function applyOcsShieldStyle(enable) {
-        const existing = document.getElementById('zhs-ocs-shield-style');
-        if (!enable) {
-            if (existing) existing.remove();
-            try {
-                document.querySelectorAll('[data-zhs-ocs-shield="1"]').forEach(el => el.removeAttribute('data-zhs-ocs-shield'));
-            } catch (e) { /* ignore */ }
-            return;
-        }
-        for (const host of findOcsShadowHosts()) {
-            try {
-                host.setAttribute('data-zhs-ocs-shield', '1');
-            } catch (e) { /* ignore */ }
-        }
-        if (existing) return;
-        const styleEl = document.createElement('style');
-        styleEl.id = 'zhs-ocs-shield-style';
-        styleEl.textContent = `
-            ${OCS_SELECTORS.join(', ')}, [data-zhs-ocs-shield="1"] {
-                display: none !important;
-                visibility: hidden !important;
-                pointer-events: none !important;
-            }
-        `;
-        (document.head || document.documentElement).appendChild(styleEl);
-    }
-
     function refreshOcsPolicyStatus() {
         const pageKind = detectPageKind();
         if (pageKind === 'unsupported' && !autoMode) {
-            applyOcsShieldStyle(false);
             updateStatusBar('OCS: 待机');
             return { shouldYield: false };
         }
         const mode = ocsConflictSelect.value;
         if (mode === 'off') {
-            applyOcsShieldStyle(false);
             updateStatusBar('OCS: 已忽略');
             return { shouldYield: false };
         }
         const info = detectOcsPresence();
-        if (mode === 'block') {
-            applyOcsShieldStyle(true);
-            updateStatusBar(info.detected ? 'OCS: 已屏蔽' : 'OCS: 保护中');
-            return { shouldYield: false };
-        }
-        applyOcsShieldStyle(false);
         if (info.detected && info.visible) {
             updateStatusBar('OCS: 已避让');
-            return { shouldYield: true, reason: `检测到其他答题脚本 (${info.selector}) 处于活跃状态` };
+            return { shouldYield: true, reason: `检测到其他答题脚本 (${info.selector}) 处于活跃状态；请在脚本管理器中为 OCS 添加掌握度页面排除规则` };
         }
         updateStatusBar('OCS: 正常');
         return { shouldYield: false };
@@ -2802,17 +2811,6 @@
                     let selectionMatches = selectedAfter.size === requestedIndexSet.size
                         && [...requestedIndexSet].every(index => selectedAfter.has(index));
 
-                    if (!selectionMatches && ocsConflictSelect.value === 'block') {
-                        log('检测到选项状态被外部干扰，按「屏蔽干扰」模式重设一次...');
-                        await waitForActiveTime(200);
-                        await applySelection();
-                        selectedAfter = new Set(optionsElements
-                            .map((el, index) => isOptionSelected(el) ? index : -1)
-                            .filter(index => index >= 0));
-                        selectionMatches = selectedAfter.size === requestedIndexSet.size
-                            && [...requestedIndexSet].every(index => selectedAfter.has(index));
-                    }
-
                     if (!selectionMatches) {
                         log(`答案选择未通过页面状态校验（预期 ${requestedIndices.map(index => String.fromCharCode(65 + index)).join('、')}，页面实际选择 ${[...selectedAfter].map(index => String.fromCharCode(65 + index)).join('、') || '无'}）。`);
                         unansweredQuestionNumbers.add(questionNumber);
@@ -3252,6 +3250,8 @@
             },
             setSearchMode: (mode) => { searchModeSelect.value = mode; },
             setOcsConflictMode: (mode) => { ocsConflictSelect.value = mode; },
+            getOcsConflictMode: () => ocsConflictSelect.value,
+            OCS_EXCLUDE_RULES,
             setQuizBankUrl: (url) => { quizbankUrlInput.value = url; },
             getModelSelectList: () => modelSelectList
         };
