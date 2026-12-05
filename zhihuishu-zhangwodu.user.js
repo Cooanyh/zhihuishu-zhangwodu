@@ -287,7 +287,7 @@
         #ai-panel {
             position: fixed;
             width: 356px;
-            max-height: calc(100vh - 24px);
+            height: min(520px, calc(100vh - 32px));
             background: rgba(255, 255, 255, 0.98);
             backdrop-filter: blur(14px);
             border: 1px solid #e4e4e7;
@@ -552,7 +552,9 @@
             white-space: nowrap;
         }
         .btn-xs:hover { background: #e4e4e7; }
-        .log-box-wrap { display: flex; flex-direction: column; gap: 5px; }
+        .tab-panel::-webkit-scrollbar, #status-log::-webkit-scrollbar { width: 5px; }
+        .tab-panel::-webkit-scrollbar-thumb, #status-log::-webkit-scrollbar-thumb { background: #d4d4d8; border-radius: 999px; }
+        .log-box-wrap { display: flex; flex-direction: column; gap: 5px; flex: 1; min-height: 92px; }
         .log-header { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: #71717a; font-weight: 600; }
         #clear-log-btn { background: none; border: none; color: #52525b; cursor: pointer; font-size: 11px; padding: 0; }
         #clear-log-btn:hover { color: #18181b; }
@@ -561,7 +563,8 @@
             background: #ffffff;
             border: 1px solid #e4e4e7;
             border-radius: 8px;
-            height: 116px;
+            flex: 1;
+            min-height: 80px;
             overflow-y: auto;
             font-size: 11px;
             line-height: 1.5;
@@ -1113,34 +1116,13 @@
     makeDraggable(toggleButton, toggleButton, 'panel_pos', window.innerWidth - 112, window.innerHeight - 64, 96, 40, (moved) => {
         toggleDragMoved = moved;
     });
-    makeDraggable(panelHeader, panel, 'panel_box_pos', window.innerWidth - 376, window.innerHeight - 490, 356, 470);
-
-    function keepPanelInViewport() {
-        if (!isPanelVisible) return;
-        const rect = panel.getBoundingClientRect();
-        const width = rect.width || 356;
-        const height = rect.height || 470;
-        const curLeft = parseFloat(panel.style.left);
-        const curTop = parseFloat(panel.style.top);
-        const left = Number.isFinite(curLeft) ? curLeft : (window.innerWidth - width - 16);
-        let top = Number.isFinite(curTop) ? curTop : (window.innerHeight - height - 16);
-        if (top + height > window.innerHeight - 12) {
-            top = Math.max(12, window.innerHeight - height - 12);
-        }
-        const clamped = clampBoxPosition(left, top, width, height);
-        panel.style.left = `${clamped.left}px`;
-        panel.style.top = `${clamped.top}px`;
-    }
-
-    if (typeof ResizeObserver === 'function') {
-        new ResizeObserver(() => keepPanelInViewport()).observe(panel);
-    }
+    const defaultPanelHeight = Math.min(520, Math.max(300, window.innerHeight - 32));
+    makeDraggable(panelHeader, panel, 'panel_box_pos', window.innerWidth - 376, window.innerHeight - defaultPanelHeight - 20, 356, defaultPanelHeight);
 
     function setPanelVisible(visible) {
         isPanelVisible = Boolean(visible);
         panel.classList.toggle('show', isPanelVisible);
         toggleButton.classList.toggle('hidden', isPanelVisible);
-        if (isPanelVisible) setTimeout(keepPanelInViewport, 0);
     }
 
     function switchTab(tabName) {
@@ -1148,7 +1130,6 @@
         tabHome.classList.toggle('hidden', tabName !== 'home');
         tabSettings.classList.toggle('hidden', tabName !== 'settings');
         tabHelp.classList.toggle('hidden', tabName !== 'help');
-        setTimeout(keepPanelInViewport, 0);
     }
 
     tabButtons.forEach(btn => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
