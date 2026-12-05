@@ -2159,14 +2159,18 @@
 
         const isSingleChoice = questionType === '单选题' || questionType === '判断题';
 
-        // 2. 纯字母或逗号/空格分隔字母直接提取（如 "B"、"A, C"、"ABC"）
+        // 2. 仅当全部由合法选项字母及分隔符组成，且符合题型长度时才直接提取（避免误判英文句子或选项文本）
         if (/^[A-Za-z\s,，、.;；]+$/.test(text)) {
-            const direct = filterLetters(text);
-            if (direct) return isSingleChoice ? direct[0] : direct;
+            const compact = text.replace(/[\s,，、.;；]+/g, '').toUpperCase();
+            const allValid = compact.length > 0 && [...compact].every(isValidLetter);
+            if (allValid && (isSingleChoice ? compact.length === 1 : compact.length <= optionCount)) {
+                const direct = filterLetters(compact);
+                if (direct) return direct;
+            }
         }
 
         // 3. 显式结论句（取最后一个匹配）
-        const conclusionRegex = /(?:正确答案|最终答案|答案|应选|选择|选|Option|Answer)\s*[:：为是]?\s*([A-Z](?:[\s,，、/与和]*[A-Z])*)/gi;
+        const conclusionRegex = /(?:正确答案|最终答案|答案|应选|选择|选|Option|Answer)(?:\s*is\b)?\s*[:：为是]?\s*([A-Z](?:[\s,，、/与和]*[A-Z])*)/gi;
         let lastConclusion = null;
         let m;
         while ((m = conclusionRegex.exec(text)) !== null) {
@@ -2184,12 +2188,12 @@
             if (combined) return isSingleChoice ? combined[0] : combined;
         }
 
-        // 5. 兜底：若 AI 回复了选项原文文本，反推对应字母
+        // 5. 兜底：若 AI 回复了选项原文文本，反推对应字母（大小写不敏感）
         if (Array.isArray(optionsText) && optionsText.length > 0) {
-            const cleanText = text.replace(/\s+/g, '');
+            const cleanText = text.replace(/\s+/g, '').toLowerCase();
             const matchedIndices = [];
             optionsText.forEach((opt, idx) => {
-                const cleanOpt = String(opt || '').replace(/\s+/g, '');
+                const cleanOpt = String(opt || '').replace(/\s+/g, '').toLowerCase();
                 if (cleanOpt.length >= 2 && (cleanText === cleanOpt || cleanText.includes(cleanOpt) || cleanOpt.includes(cleanText))) {
                     matchedIndices.push(String.fromCharCode(65 + idx));
                 }
