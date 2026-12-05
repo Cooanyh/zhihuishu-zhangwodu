@@ -1098,6 +1098,7 @@
                 bgWorkerDisabled = true;
                 bgTimerWorker = null;
                 try { worker.terminate(); } catch (err) { /* ignore */ }
+                fallbackBgTimersToNative();
             }
         }
         const tid = setTimeout(() => {
@@ -1387,6 +1388,8 @@
         if (tip) configTipText.textContent = tip;
     }
 
+    let modelFetchSeq = 0;
+
     async function fetchAvailableModels() {
         const providerKey = providerSelect.value;
         const provider = API_PROVIDERS[providerKey];
@@ -1398,6 +1401,7 @@
             log(msg);
             return;
         }
+        const reqSeq = ++modelFetchSeq;
         const customUrl = apiUrlInput.value.trim() || provider.defaultUrl;
         const modelsUrl = provider.buildModelsUrl(customUrl);
         fetchModelsBtn.disabled = true;
@@ -1409,6 +1413,7 @@
             else if (providerKey === 'anthropic') headers = { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' };
             else headers = { 'Authorization': `Bearer ${apiKey}` };
             const res = await gmRequest({ url: modelsUrl, headers, timeout: 10000 });
+            if (reqSeq !== modelFetchSeq || providerSelect.value !== providerKey) return;
             if (!res.ok || !res.text) {
                 const msg = `获取模型失败 (${res.status || res.statusText})，请检查 Key 或接口地址。`;
                 setInlineFeedback(aiTestResultEl, 'err', msg);
@@ -1460,12 +1465,15 @@
             setInlineFeedback(aiTestResultEl, 'ok', okMsg);
             log(okMsg);
         } catch (e) {
+            if (reqSeq !== modelFetchSeq || providerSelect.value !== providerKey) return;
             const msg = `解析模型列表失败: ${e.message}`;
             setInlineFeedback(aiTestResultEl, 'err', msg);
             log(msg);
         } finally {
-            fetchModelsBtn.disabled = false;
-            fetchModelsBtn.textContent = '获取模型';
+            if (reqSeq === modelFetchSeq) {
+                fetchModelsBtn.disabled = false;
+                fetchModelsBtn.textContent = '获取模型';
+            }
         }
     }
 
@@ -1519,12 +1527,18 @@
         toggleButton.classList.toggle('glow-on', capsuleGlowCheckbox.checked);
     });
 
-    providerSelect.addEventListener('change', () => {
+    function handleProviderChange() {
+        modelFetchSeq++;
+        fetchModelsBtn.disabled = false;
+        fetchModelsBtn.textContent = '获取模型';
+        setInlineFeedback(aiTestResultEl, '', '');
         const newProvider = providerSelect.value;
         GM_setValue('api_provider', newProvider);
         loadProviderInputs(newProvider);
         updateUIVisibility();
-    });
+    }
+
+    providerSelect.addEventListener('change', handleProviderChange);
 
     apiKeyInput.addEventListener('input', () => {
         const k = providerSelect.value;
@@ -2541,7 +2555,7 @@
         let firstQuestionReady = false;
         for (let attempt = 1; attempt <= 2 && !isStale(); attempt++) {
             try {
-                await waitForQuestionChange('1', attempt === 1 ? 10000 : 5000);
+                await waitForQuestionChange('1', attempt === 1 ? 10000 : 5000, isStale);
                 firstQuestionReady = true;
                 break;
             } catch (e) {
@@ -2631,7 +2645,7 @@
             if (!questionEl.classList.contains('active')) reliableClick(questionEl);
 
             try {
-                await waitForQuestionChange(questionNumber);
+                await waitForQuestionChange(questionNumber, 7000, isStale);
                 if (isStale()) return;
                 await waitForActiveTime(300);
                 if (isStale()) return;
@@ -2752,13 +2766,18 @@
         log('已触发提交，等待结算页面...');
     }
 
-    function waitForQuestionChange(qNum, timeout = 7000) {
+    function waitForQuestionChange(qNum, timeout = 7000, shouldAbort = null) {
         log(`正在等待第 ${qNum} 题加载...`);
         return new Promise((resolve, reject) => {
             const intervalTime = 200;
             const startedAt = getActiveTime();
             let cancelNextPoll = null;
             const poll = () => {
+                if (shouldAbort && shouldAbort()) {
+                    if (cancelNextPoll) cancelNextPoll();
+                    resolve();
+                    return;
+                }
                 if (getActiveTime() - startedAt >= timeout) {
                     if (cancelNextPoll) cancelNextPoll();
                     reject(new Error(`等待第 ${qNum} 题超时`));
@@ -3056,11 +3075,12 @@
     // --- 15. 路由变化监听（History Hook + 按需显隐） ---
     function syncCourseContext() {
         const queryCourseId = new URLSearchParams(window.location.search).get('recruitAndCourseId');
+        const pageKind = detectPageKind();
         let nextRunId = currentCourseRunId;
         if (queryCourseId) {
             nextRunId = queryCourseId;
             hasExplicitCourseId = true;
-        } else if (!hasExplicitCourseId) {
+        } else if (!hasExplicitCourseId && pageKind === 'mastery') {
             nextRunId = window.location.pathname;
         }
         if (nextRunId === currentCourseRunId) return;
@@ -3109,7 +3129,7 @@
     }, 1500);
 
     // 仅供自动化测试导入纯函数
-    if (typeof window.__ZHS_TEST_MODE__ !== 'undefined') {
+    if (window.__ZHS_TEST_MODE__ === true && typeof GM_info === 'undefined') {
         window.__ZHS_TEST_EXPORTS__ = {
             extractAnswerLetters,
             detectPageKind,
@@ -3123,9 +3143,15 @@
             runWithConcurrency,
             callAiApiBatch,
             runWebSearch,
+            waitForQuestionChange,
+            triggerProviderChange: (provider) => {
+                providerSelect.value = provider;
+                handleProviderChange();
+            },
             getCurrentCourseRunId: () => currentCourseRunId,
             getAttemptedCount: () => attemptedMasteryItems.size,
             getQuizBankLength: () => quizBank.length,
+            getApiModelValue: () => apiModelInput.value,
             setProviderAndModel: (provider, url, key, model) => {
                 providerSelect.value = provider;
                 apiUrlInput.value = url;
