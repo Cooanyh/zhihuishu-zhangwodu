@@ -3,8 +3,8 @@
 // @namespace    https://github.com/Cooanyh/zhihuishu-zhangwodu
 // @homepageURL  https://github.com/Cooanyh/zhihuishu-zhangwodu
 // @supportURL   https://github.com/Cooanyh/zhihuishu-zhangwodu/issues
-// @version      2.3.0
-// @description  全自动完成智慧树掌握度练习。兼容智慧树全子域掌握度页面，中性极简UI，支持硅基流动等多AI服务商与动态获取模型、多源联网搜索(默认免费)、OCS冲突检测与排除引导、后台续跑及中断弹窗提醒。
+// @version      2.4.0
+// @description  全自动完成智慧树掌握度练习。兼容智慧树全子域掌握度页面，支持学生首页多科掌握度探寻、直达与一键顺序自动完成，支持多AI服务商、多源联网搜索、OCS冲突检测与排除引导、后台续跑及中断弹窗提醒。
 // @author       Coren
 // @match        https://*.zhihuishu.com/*
 // @exclude      https://passport.zhihuishu.com/*
@@ -682,6 +682,44 @@
         .inline-feedback.ok { background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
         .inline-feedback.err { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
         .inline-feedback.info { background: #f4f4f5; color: #3f3f46; border: 1px solid #e4e4e7; }
+        .home-course-list {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            max-height: 150px;
+            overflow-y: auto;
+        }
+        .home-course-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 6px 8px;
+            background: #fafafa;
+            border: 1px solid #e4e4e7;
+            border-radius: 7px;
+        }
+        .home-course-info {
+            min-width: 0;
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+        .home-course-name {
+            font-size: 11.5px;
+            font-weight: 600;
+            color: #18181b;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .home-course-meta {
+            font-size: 10.5px;
+            color: #71717a;
+        }
+        .home-course-meta.done { color: #065f46; }
+        .home-course-meta.warn { color: #b45309; }
         .hidden { display: none !important; }
     `;
 
@@ -703,7 +741,7 @@
                 <div class="header-left">
                     <span class="brand-badge">AI</span>
                     <span id="panel-title">掌握度助手</span>
-                    <span id="panel-version">v2.3.0</span>
+                    <span id="panel-version">v2.4.0</span>
                 </div>
                 <button id="panel-close" title="收起面板">×</button>
             </div>
@@ -723,6 +761,22 @@
                         <span id="status-summary">免费 AI · 免费搜题增强</span>
                         <span id="status-attempted">本轮已试: 0</span>
                     </div>
+                </div>
+
+                <div class="section-card hidden" id="home-course-card">
+                    <div class="section-title">
+                        <span>各科掌握度看板</span>
+                        <div class="btn-row" style="gap: 5px;">
+                            <button type="button" class="btn-xs" id="home-scan-btn">探寻进展</button>
+                            <button type="button" class="btn-xs" id="home-refresh-btn">刷新</button>
+                        </div>
+                    </div>
+                    <div id="home-course-list" class="home-course-list"></div>
+                    <div class="btn-row">
+                        <button type="button" class="btn btn-dark" id="home-run-all-btn" style="flex: 2; padding: 6px 10px; font-size: 11.5px;">一键挨个全部完成</button>
+                        <button type="button" class="btn btn-danger hidden" id="home-stop-queue-btn" style="flex: 1; padding: 6px 10px; font-size: 11.5px;">停止队列</button>
+                    </div>
+                    <div id="home-queue-status" class="inline-feedback hidden"></div>
                 </div>
 
                 <div class="input-group">
@@ -968,6 +1022,13 @@
     const aiTestResultEl = $('ai-test-result');
     const searchTestResultEl = $('search-test-result');
     const quizbankTestResultEl = $('quizbank-test-result');
+    const homeCourseCard = $('home-course-card');
+    const homeCourseListEl = $('home-course-list');
+    const homeScanBtn = $('home-scan-btn');
+    const homeRefreshBtn = $('home-refresh-btn');
+    const homeRunAllBtn = $('home-run-all-btn');
+    const homeStopQueueBtn = $('home-stop-queue-btn');
+    const homeQueueStatusEl = $('home-queue-status');
 
     function setInlineFeedback(el, type, text) {
         if (!el) return;
@@ -1145,13 +1206,258 @@
         if (/\/exam\b/i.test(url)) return 'exam';
         if (/pointOfMastery|masteryResult|examResult/i.test(url)) return 'result';
         if (/\/study\/(?:mastery|analysis)|\/mastery\b|knowledgeMastery|\/ability\b/i.test(url)) return 'mastery';
+        if (/\/onlinestuh5\b/i.test(url)) return 'home';
 
         try {
             if (doc.querySelector('.answer-card .list .item') && doc.querySelector('.exam-item')) return 'exam';
             if (doc.querySelector('.charts-label-rate') || doc.querySelector('.line1-count-total')) return 'result';
             if (doc.querySelector('.item-box.gray, .item-box.pink, .mastery-box-custom-popover')) return 'mastery';
+            if (doc.querySelector('.courseName') && doc.querySelector('a[href*="recruitAndCourseId"]')) return 'home';
         } catch (e) { /* ignore */ }
         return 'unsupported';
+    }
+
+    const MASTER_CACHE_KEY = 'mastery_progress_cache';
+    const HOME_QUEUE_KEY = 'home_course_queue';
+    const HOME_QUEUE_TTL_MS = 6 * 60 * 60 * 1000;
+
+    function isSafeZhihuishuUrl(rawUrl) {
+        try {
+            const parsed = new URL(String(rawUrl || ''));
+            return parsed.protocol === 'https:' && (parsed.hostname === 'zhihuishu.com' || parsed.hostname.endsWith('.zhihuishu.com'));
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function scanHomeCoursesFromDom(doc = document) {
+        const byCourse = new Map();
+        const anchors = doc.querySelectorAll ? Array.from(doc.querySelectorAll('a[href*="recruitAndCourseId"]')) : [];
+        for (const a of anchors) {
+            const href = String(a?.href || a?.getAttribute?.('href') || '');
+            if (!href) continue;
+            let targetUrlStr = href;
+            try {
+                const parsedOuter = new URL(href, 'https://onlineweb.zhihuishu.com');
+                const fromParam = parsedOuter.searchParams.get('fromUrl');
+                if (fromParam) targetUrlStr = decodeURIComponent(fromParam);
+            } catch (e) { /* use raw href */ }
+            if (!isSafeZhihuishuUrl(targetUrlStr)) continue;
+
+            let recruitAndCourseId = '';
+            let origin = 'https://studywisdomh5.zhihuishu.com';
+            try {
+                const parsedTarget = new URL(targetUrlStr);
+                recruitAndCourseId = parsedTarget.searchParams.get('recruitAndCourseId') || '';
+                origin = parsedTarget.origin;
+            } catch (e) { continue; }
+            if (!recruitAndCourseId || byCourse.has(recruitAndCourseId)) continue;
+
+            let courseName = '';
+            let cur = a.parentElement;
+            for (let depth = 0; depth < 8 && cur; depth++) {
+                const nameEl = cur.querySelector?.('.courseName');
+                if (nameEl?.textContent?.trim()) {
+                    courseName = nameEl.textContent.trim();
+                    break;
+                }
+                cur = cur.parentElement;
+            }
+            let recruitId = '';
+            let courseId = '';
+            try {
+                const outerParams = new URL(href, 'https://onlineweb.zhihuishu.com').searchParams;
+                recruitId = outerParams.get('recruitId') || '';
+                courseId = outerParams.get('courseId') || '';
+            } catch (e) { /* ignore */ }
+
+            byCourse.set(recruitAndCourseId, {
+                courseName: courseName || `课程 ${recruitAndCourseId.slice(-6)}`,
+                recruitAndCourseId,
+                recruitId,
+                courseId,
+                masteryUrl: `${origin}/study/mastery?recruitAndCourseId=${encodeURIComponent(recruitAndCourseId)}`
+            });
+        }
+        return [...byCourse.values()];
+    }
+
+    function recordCurrentMasteryStats(doc = document, runId = currentCourseRunId) {
+        if (!runId) return null;
+        const total = doc.querySelectorAll ? doc.querySelectorAll('.item-box').length : 0;
+        if (total <= 0) return null;
+        const omitCount = doc.querySelectorAll('.item-box.gray').length;
+        const weaknessCount = doc.querySelectorAll('.item-box.pink').length;
+        const cache = getStoredJson(MASTER_CACHE_KEY, {});
+        const prev = cache[runId] && typeof cache[runId] === 'object' ? cache[runId] : {};
+        const entry = {
+            ...prev,
+            total,
+            omitCount,
+            weaknessCount,
+            updatedAt: Date.now()
+        };
+        cache[runId] = entry;
+        saveStoredJson(MASTER_CACHE_KEY, cache);
+        return entry;
+    }
+
+    function getActiveHomeQueue() {
+        const q = getStoredJson(HOME_QUEUE_KEY, null);
+        if (!q || !Array.isArray(q.courses) || q.courses.length === 0) return null;
+        if (!Number.isFinite(q.startedAt) || Date.now() - q.startedAt > HOME_QUEUE_TTL_MS) {
+            saveStoredJson(HOME_QUEUE_KEY, null);
+            return null;
+        }
+        if (!Number.isInteger(q.index) || q.index < 0 || q.index >= q.courses.length) {
+            saveStoredJson(HOME_QUEUE_KEY, null);
+            return null;
+        }
+        return q;
+    }
+
+    function saveHomeQueue(queue) {
+        saveStoredJson(HOME_QUEUE_KEY, queue);
+    }
+
+    function clearHomeQueue() {
+        saveStoredJson(HOME_QUEUE_KEY, null);
+    }
+
+    function renderHomeCourseBoard() {
+        const pageKind = detectPageKind();
+        if (pageKind !== 'home') {
+            homeCourseCard.classList.add('hidden');
+            return;
+        }
+        homeCourseCard.classList.remove('hidden');
+        const courses = scanHomeCoursesFromDom();
+        const cache = getStoredJson(MASTER_CACHE_KEY, {});
+        const queue = getActiveHomeQueue();
+
+        homeStopQueueBtn.classList.toggle('hidden', !queue);
+        homeRunAllBtn.disabled = courses.length === 0 || Boolean(queue);
+        homeScanBtn.disabled = courses.length === 0 || Boolean(queue);
+
+        homeCourseListEl.textContent = '';
+        if (courses.length === 0) {
+            const empty = document.createElement('div');
+            empty.className = 'hint-line';
+            empty.textContent = '暂未检测到支持掌握度的智慧慕课，如页面仍在加载请稍后点「刷新」。';
+            homeCourseListEl.appendChild(empty);
+            return;
+        }
+
+        const frag = document.createDocumentFragment();
+        for (const c of courses) {
+            const row = document.createElement('div');
+            row.className = 'home-course-row';
+
+            const info = document.createElement('div');
+            info.className = 'home-course-info';
+
+            const nameEl = document.createElement('div');
+            nameEl.className = 'home-course-name';
+            nameEl.title = c.courseName;
+            nameEl.textContent = c.courseName;
+            info.appendChild(nameEl);
+
+            const metaEl = document.createElement('div');
+            const stats = cache[c.recruitAndCourseId];
+            if (stats && Number.isFinite(stats.total)) {
+                const pending = (stats.omitCount || 0) + (stats.weaknessCount || 0);
+                metaEl.className = `home-course-meta ${pending === 0 ? 'done' : 'warn'}`;
+                metaEl.textContent = pending === 0
+                    ? `已全部掌握 (${stats.total} 知识点)`
+                    : `遗漏 ${stats.omitCount || 0} · 薄弱 ${stats.weaknessCount || 0} / ${stats.total}`;
+            } else {
+                metaEl.className = 'home-course-meta';
+                metaEl.textContent = '待探寻（可点上方「探寻进展」）';
+            }
+            info.appendChild(metaEl);
+
+            const goBtn = document.createElement('button');
+            goBtn.type = 'button';
+            goBtn.className = 'btn-xs';
+            goBtn.textContent = '直达';
+            goBtn.addEventListener('click', () => {
+                if (!isSafeZhihuishuUrl(c.masteryUrl)) return;
+                window.location.href = c.masteryUrl;
+            });
+
+            row.appendChild(info);
+            row.appendChild(goBtn);
+            frag.appendChild(row);
+        }
+        homeCourseListEl.appendChild(frag);
+    }
+
+    function startHomeQueue(mode) {
+        const courses = scanHomeCoursesFromDom();
+        if (courses.length === 0) {
+            setInlineFeedback(homeQueueStatusEl, 'err', '未检测到可处理的智慧慕课，请先点「刷新」。');
+            return;
+        }
+        const first = courses[0];
+        if (!isSafeZhihuishuUrl(first.masteryUrl)) {
+            setInlineFeedback(homeQueueStatusEl, 'err', '课程跳转地址校验失败。');
+            return;
+        }
+        const cache = getStoredJson(MASTER_CACHE_KEY, {});
+        for (const c of courses) {
+            cache[c.recruitAndCourseId] = {
+                ...(cache[c.recruitAndCourseId] || {}),
+                courseName: c.courseName,
+                masteryUrl: c.masteryUrl
+            };
+        }
+        saveStoredJson(MASTER_CACHE_KEY, cache);
+        saveHomeQueue({
+            mode,
+            courses,
+            index: 0,
+            returnUrl: isSafeZhihuishuUrl(window.location.href) ? window.location.href : 'https://onlineweb.zhihuishu.com/onlinestuh5',
+            startedAt: Date.now(),
+            summary: []
+        });
+        log(`已启动多科${mode === 'scan' ? '进度探寻' : '自动完成'}队列，共 ${courses.length} 门课，前往「${first.courseName}」...`);
+        window.location.href = first.masteryUrl;
+    }
+
+    function advanceHomeQueue(currentOutcome = null) {
+        const queue = getActiveHomeQueue();
+        if (!queue) return false;
+        const cur = queue.courses[queue.index];
+        if (cur && currentOutcome) {
+            queue.summary.push({ courseName: cur.courseName, ...currentOutcome });
+        }
+        writeSessionStorage(getAutoModeStorageKey(), '0');
+        const nextIndex = queue.index + 1;
+        if (nextIndex < queue.courses.length) {
+            queue.index = nextIndex;
+            saveHomeQueue(queue);
+            const next = queue.courses[nextIndex];
+            if (!isSafeZhihuishuUrl(next.masteryUrl)) {
+                clearHomeQueue();
+                return false;
+            }
+            log(`多科队列切换到下一门（${nextIndex + 1}/${queue.courses.length}）：「${next.courseName}」...`);
+            window.location.href = next.masteryUrl;
+            return true;
+        }
+        const mode = queue.mode;
+        const returnUrl = queue.returnUrl;
+        clearHomeQueue();
+        if (mode === 'scan') {
+            saveStoredJson('home_queue_last_notice', `已完成 ${queue.courses.length} 门课程的掌握度探寻！`);
+            if (isSafeZhihuishuUrl(returnUrl)) {
+                window.location.href = returnUrl;
+                return true;
+            }
+        } else {
+            toggleAutoMode(false, `多科顺序自动完成已全部结束（共 ${queue.courses.length} 门课）！`);
+        }
+        return true;
     }
 
     function refreshHostVisibility() {
@@ -1624,7 +1930,23 @@
     });
 
     refreshQuizbankButton.addEventListener('click', fetchQuizBank);
-    startButton.addEventListener('click', () => toggleAutoMode(!autoMode));
+    homeRefreshBtn.addEventListener('click', () => {
+        renderHomeCourseBoard();
+        const count = scanHomeCoursesFromDom().length;
+        setInlineFeedback(homeQueueStatusEl, count > 0 ? 'ok' : 'info', count > 0 ? `已刷新，共识别 ${count} 门支持掌握度的课程。` : '暂未检测到支持掌握度的课程。');
+    });
+    homeScanBtn.addEventListener('click', () => startHomeQueue('scan'));
+    homeRunAllBtn.addEventListener('click', () => startHomeQueue('auto'));
+    homeStopQueueBtn.addEventListener('click', () => {
+        clearHomeQueue();
+        toggleAutoMode(false);
+        renderHomeCourseBoard();
+        setInlineFeedback(homeQueueStatusEl, 'info', '已停止多科队列。');
+    });
+    startButton.addEventListener('click', () => {
+        if (autoMode) clearHomeQueue();
+        toggleAutoMode(!autoMode);
+    });
     clearLogBtn.addEventListener('click', () => { statusLog.innerHTML = ''; });
     resetAttemptedButton.addEventListener('click', () => {
         if (!window.confirm('清除当前课程、本浏览器标签页中的已尝试知识点记录？')) return;
@@ -2968,6 +3290,13 @@
         await waitForActiveTime(1000);
         if (isStale()) return;
 
+        const boxWaitStartedAt = getActiveTime();
+        while (!isStale() && document.querySelectorAll('.item-box').length === 0 && getActiveTime() - boxWaitStartedAt < 5000) {
+            await waitForActiveTime(250);
+        }
+        if (isStale()) return;
+        recordCurrentMasteryStats();
+
         const stopCondition = stopConditionSelect.value;
         const eligibleSelector = stopCondition === 'gray' ? '.item-box.gray' : '.item-box.gray, .item-box.pink';
         const eligibleItems = Array.from(document.querySelectorAll(eligibleSelector));
@@ -2977,6 +3306,14 @@
         log(`待处理${logMessage} ${pendingItems.length} 个；本页已提交过 ${attemptedMasteryItems.size} 个知识点。`);
 
         if (!targetItem) {
+            const activeQueue = getActiveHomeQueue();
+            if (activeQueue && activeQueue.mode === 'auto') {
+                const outcome = eligibleItems.length > 0 ? 'partial' : 'done';
+                log(eligibleItems.length > 0
+                    ? `当前课程剩余 ${eligibleItems.length} 个${logMessage}本轮已尝试，切换下一门课程...`
+                    : `当前课程${logMessage}已全部完成，切换下一门课程...`);
+                if (advanceHomeQueue({ status: outcome })) return;
+            }
             if (eligibleItems.length > 0) {
                 toggleAutoMode(false, `剩余 ${eligibleItems.length} 个${logMessage}本轮均已尝试但仍未达标，已停止自动重复；请先核对各点结算结果。`);
             } else {
@@ -3198,6 +3535,7 @@
         log(`页面路由已变化: ${location.pathname}`);
         refreshHostVisibility();
         refreshOcsPolicyStatus();
+        renderHomeCourseBoard();
         if (autoMode) requestMainLoop(1200);
     }
 
@@ -3253,16 +3591,56 @@
             getOcsConflictMode: () => ocsConflictSelect.value,
             OCS_EXCLUDE_RULES,
             setQuizBankUrl: (url) => { quizbankUrlInput.value = url; },
-            getModelSelectList: () => modelSelectList
+            getModelSelectList: () => modelSelectList,
+            scanHomeCoursesFromDom,
+            isSafeZhihuishuUrl,
+            recordCurrentMasteryStats,
+            getActiveHomeQueue,
+            clearHomeQueue,
+            renderHomeCourseBoard
         };
     }
 
     async function onPageReady() {
-        refreshHostVisibility();
-        log('AI 答题脚本 v2.3.0 已加载。');
+        const pageKind = refreshHostVisibility();
+        log('AI 答题脚本 v2.4.0 已加载。');
         refreshOcsPolicyStatus();
         if (GM_getValue('answer_mode', 'free') === 'quizbank' && GM_getValue('quizbank_url', '')) {
             await fetchQuizBank();
+        }
+        if (pageKind === 'home') {
+            renderHomeCourseBoard();
+            const lastNotice = getStoredJson('home_queue_last_notice', '');
+            if (lastNotice) {
+                saveStoredJson('home_queue_last_notice', '');
+                setInlineFeedback(homeQueueStatusEl, 'ok', String(lastNotice));
+            }
+            if (scanHomeCoursesFromDom().length === 0) {
+                setTimeout(renderHomeCourseBoard, 1500);
+                setTimeout(renderHomeCourseBoard, 3500);
+            }
+            return;
+        }
+        const activeQueue = getActiveHomeQueue();
+        if (pageKind === 'mastery' && activeQueue) {
+            const expectedCourse = activeQueue.courses[activeQueue.index];
+            if (expectedCourse && expectedCourse.recruitAndCourseId === currentCourseRunId) {
+                if (activeQueue.mode === 'scan') {
+                    log(`正在探寻「${expectedCourse.courseName}」掌握度 (${activeQueue.index + 1}/${activeQueue.courses.length})...`);
+                    const waitStart = getActiveTime();
+                    while (document.querySelectorAll('.item-box').length === 0 && getActiveTime() - waitStart < 8000) {
+                        await waitForActiveTime(250);
+                    }
+                    recordCurrentMasteryStats();
+                    advanceHomeQueue({ status: 'scanned' });
+                    return;
+                }
+                if (activeQueue.mode === 'auto' && !autoMode) {
+                    log(`多科自动队列恢复：「${expectedCourse.courseName}」(${activeQueue.index + 1}/${activeQueue.courses.length})`);
+                    toggleAutoMode(true);
+                    return;
+                }
+            }
         }
         if (autoMode) {
             log('检测到本标签页上次运行状态，正在恢复任务...');
