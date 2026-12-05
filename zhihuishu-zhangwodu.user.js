@@ -1275,12 +1275,22 @@
     }
 
     const MASTER_CACHE_KEY = 'mastery_progress_cache';
+    const MASTER_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
     const HOME_QUEUE_KEY = 'home_course_queue';
     const BG_SCAN_RESULT_KEY = 'home_bg_scan_result';
     const HOME_QUEUE_TTL_MS = 6 * 60 * 60 * 1000;
-    let bgScanCancelled = false;
-    let bgScanRunning = false;
+    let bgScanEpoch = 0;
     let currentBgScanTab = null;
+
+    function isBackgroundScanPage() {
+        return new URLSearchParams(window.location.search).get('__zhs_bg_scan') === '1';
+    }
+
+    function cancelBackgroundHomeScan() {
+        bgScanEpoch++;
+        try { currentBgScanTab?.close?.(); } catch (e) { /* ignore */ }
+        currentBgScanTab = null;
+    }
 
     function detectCaptchaOrBlock(doc = document) {
         try {
@@ -1339,8 +1349,9 @@
         }
     }
 
-    function getCoursePendingCount(stats, stopCondition = stopConditionSelect.value) {
+    function getCoursePendingCount(stats, stopCondition = stopConditionSelect.value, now = Date.now()) {
         if (!stats || !Number.isFinite(stats.total)) return null;
+        if (Number.isFinite(stats.updatedAt) && now - stats.updatedAt > MASTER_CACHE_TTL_MS) return null;
         if (stopCondition === 'gray') return Number(stats.omitCount || 0);
         return Number(stats.omitCount || 0) + Number(stats.weaknessCount || 0);
     }
@@ -1517,7 +1528,8 @@
                     metaEl.textContent = pending === 0 ? `已达标 (${detail})` : `待完成 ${pending} (${detail})`;
                 } else {
                     metaEl.className = 'home-course-meta';
-                    metaEl.textContent = '待探寻（可点上方「探寻进展」）';
+                    const isExpired = stats && Number.isFinite(stats.total) && Number.isFinite(stats.updatedAt);
+                    metaEl.textContent = isExpired ? '缓存已过期（可点上方「探寻进展」）' : '待探寻（可点上方「探寻进展」）';
                 }
             }
             info.appendChild(metaEl);
@@ -1555,38 +1567,42 @@
     }
 
     async function runBackgroundHomeScan() {
-        if (bgScanRunning) return;
-        bgScanRunning = true;
-        bgScanCancelled = false;
-        try {
-            while (!bgScanCancelled) {
-                const queue = getActiveHomeQueue();
-                if (!queue || queue.mode !== 'scan') break;
-                const i = queue.index;
-                const course = queue.courses[i];
-                if (!course || !isSafeZhihuishuUrl(course.masteryUrl)) {
-                    clearHomeQueue();
-                    break;
-                }
+        const scanEpoch = ++bgScanEpoch;
+        while (scanEpoch === bgScanEpoch) {
+            const queue = getActiveHomeQueue();
+            if (!queue || queue.mode !== 'scan') break;
+            const i = queue.index;
+            const course = queue.courses[i];
+            if (!course || !isSafeZhihuishuUrl(course.masteryUrl)) {
+                clearHomeQueue();
+                break;
+            }
 
-                setScanOverlayState(
-                    'loading',
-                    `正在后台探寻各科掌握度 (${i + 1}/${queue.courses.length})`,
-                    `当前科目：${course.courseName}\n正在后台静默读取，请勿操作页面...`
-                );
+            setScanOverlayState(
+                'loading',
+                `正在后台探寻各科掌握度 (${i + 1}/${queue.courses.length})`,
+                `当前科目：${course.courseName}\n正在后台静默读取，请勿操作页面...`
+            );
 
-                const token = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-                saveStoredJson(BG_SCAN_RESULT_KEY, null);
-                const scanUrl = `${course.masteryUrl}&__zhs_bg_scan=1&__zhs_scan_token=${encodeURIComponent(token)}`;
-                try {
-                    currentBgScanTab = GM_openInTab(scanUrl, { active: false, insert: true, setParent: true });
-                } catch (e) {
-                    currentBgScanTab = null;
-                }
+            const token = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+            saveStoredJson(BG_SCAN_RESULT_KEY, null);
+            const scanUrl = `${course.masteryUrl}&__zhs_bg_scan=1&__zhs_scan_token=${encodeURIComponent(token)}`;
+            let openedTab = null;
+            let openFailed = false;
+            try {
+                openedTab = GM_openInTab(scanUrl, { active: false, insert: true, setParent: true });
+                currentBgScanTab = openedTab;
+            } catch (e) {
+                openFailed = true;
+                openedTab = null;
+            }
 
+            let scanOutcome = null;
+            if (openFailed || !openedTab) {
+                scanOutcome = { status: 'captcha', reason: '后台标签页打开失败（可能被浏览器或脚本管理器拦截）' };
+            } else {
                 const startedAt = Date.now();
-                let scanOutcome = null;
-                while (!bgScanCancelled && Date.now() - startedAt < 22000) {
+                while (scanEpoch === bgScanEpoch && Date.now() - startedAt < 22000) {
                     const res = getStoredJson(BG_SCAN_RESULT_KEY, null);
                     if (res && res.token === token) {
                         scanOutcome = res;
@@ -1594,43 +1610,41 @@
                     }
                     await waitForActiveTime(300);
                 }
+            }
 
-                try { currentBgScanTab?.close?.(); } catch (e) { /* ignore */ }
-                currentBgScanTab = null;
-                if (bgScanCancelled) break;
+            try { openedTab?.close?.(); } catch (e) { /* ignore */ }
+            if (currentBgScanTab === openedTab) currentBgScanTab = null;
+            if (scanEpoch !== bgScanEpoch) return;
 
-                if (scanOutcome && scanOutcome.status === 'ok') {
-                    renderHomeCourseBoard();
-                    if (i + 1 < queue.courses.length) {
-                        queue.index = i + 1;
-                        queue.pausedForCaptcha = false;
-                        saveHomeQueue(queue);
-                        continue;
-                    }
-                    clearHomeQueue();
-                    setScanOverlayState('hidden');
-                    renderHomeCourseBoard();
-                    const doneMsg = `已完成 ${queue.courses.length} 门课程的后台掌握度探寻！`;
-                    setInlineFeedback(homeQueueStatusEl, 'ok', doneMsg);
-                    log(doneMsg);
-                    return;
+            if (scanOutcome && scanOutcome.status === 'ok') {
+                renderHomeCourseBoard();
+                if (i + 1 < queue.courses.length) {
+                    queue.index = i + 1;
+                    queue.pausedForCaptcha = false;
+                    saveHomeQueue(queue);
+                    continue;
                 }
-
-                // 遇到验证码或加载阻塞：自动打开对应网页，等待用户验证后点「继续探寻」
-                queue.pausedForCaptcha = true;
-                saveHomeQueue(queue);
-                openCourseForVerification(course.masteryUrl);
-                const reasonText = scanOutcome?.reason || '页面加载超时或需人工完成验证';
-                setScanOverlayState(
-                    'captcha',
-                    `探寻受阻：${course.courseName}`,
-                    `${reasonText}。已为您打开对应页面，完成验证并看到知识点后，回到本页点击「继续探寻」。`
-                );
-                log(`探寻「${course.courseName}」遇到阻塞（${reasonText}），等待人工验证后继续...`);
+                clearHomeQueue();
+                setScanOverlayState('hidden');
+                renderHomeCourseBoard();
+                const doneMsg = `已完成 ${queue.courses.length} 门课程的后台掌握度探寻！`;
+                setInlineFeedback(homeQueueStatusEl, 'ok', doneMsg);
+                log(doneMsg);
                 return;
             }
-        } finally {
-            bgScanRunning = false;
+
+            // 遇到验证码或加载阻塞：自动打开对应网页，等待用户验证后点「继续探寻」
+            queue.pausedForCaptcha = true;
+            saveHomeQueue(queue);
+            openCourseForVerification(course.masteryUrl);
+            const reasonText = scanOutcome?.reason || '页面加载超时，可能需要人工验证或重新登录';
+            setScanOverlayState(
+                'captcha',
+                `探寻受阻：${course.courseName}`,
+                `${reasonText}。已为您打开对应页面，完成验证并看到知识点后，回到本页点击「继续探寻」。`
+            );
+            log(`探寻「${course.courseName}」遇到阻塞（${reasonText}），等待人工验证后继续...`);
+            return;
         }
     }
 
@@ -1679,8 +1693,10 @@
             return false;
         }
 
+        const transport = (mode === 'scan' && typeof GM_openInTab === 'function') ? 'bg' : 'fg';
         saveHomeQueue({
             mode,
+            transport,
             courses: queueCourses,
             index: 0,
             returnUrl: isSafeZhihuishuUrl(window.location.href) ? window.location.href : 'https://onlineweb.zhihuishu.com/onlinestuh5',
@@ -1729,7 +1745,7 @@
         const returnUrl = queue.returnUrl;
         clearHomeQueue();
         if (mode === 'scan') {
-            saveStoredJson('home_queue_last_notice', `已完成 ${queue.courses.length} 门课程的掌握度探寻！`);
+            GM_setValue('home_queue_last_notice', `已完成 ${queue.courses.length} 门课程的掌握度探寻！`);
             if (isSafeZhihuishuUrl(returnUrl)) {
                 window.location.href = returnUrl;
                 return true;
@@ -1742,6 +1758,10 @@
 
     function refreshHostVisibility() {
         const kind = detectPageKind();
+        if (isBackgroundScanPage()) {
+            hostEl.style.display = 'none';
+            return kind;
+        }
         const visible = kind !== 'unsupported' || autoMode;
         hostEl.style.display = visible ? '' : 'none';
         return kind;
@@ -2219,9 +2239,7 @@
     homeScanBtn.addEventListener('click', () => startHomeQueue('scan'));
     homeRunAllBtn.addEventListener('click', () => startHomeQueue('auto'));
     homeStopQueueBtn.addEventListener('click', () => {
-        bgScanCancelled = true;
-        try { currentBgScanTab?.close?.(); } catch (e) { /* ignore */ }
-        currentBgScanTab = null;
+        cancelBackgroundHomeScan();
         setScanOverlayState('hidden');
         clearHomeQueue();
         toggleAutoMode(false);
@@ -2244,9 +2262,7 @@
         if (course?.masteryUrl) openCourseForVerification(course.masteryUrl);
     });
     scanCancelBtn.addEventListener('click', () => {
-        bgScanCancelled = true;
-        try { currentBgScanTab?.close?.(); } catch (e) { /* ignore */ }
-        currentBgScanTab = null;
+        cancelBackgroundHomeScan();
         clearHomeQueue();
         setScanOverlayState('hidden');
         renderHomeCourseBoard();
@@ -3601,11 +3617,28 @@
         if (isStale()) return;
 
         const boxWaitStartedAt = getActiveTime();
-        while (!isStale() && document.querySelectorAll('.item-box').length === 0 && getActiveTime() - boxWaitStartedAt < 5000) {
+        while (!isStale() && document.querySelectorAll('.item-box').length === 0 && getActiveTime() - boxWaitStartedAt < 10000) {
+            if (getActiveTime() - boxWaitStartedAt >= 1500) {
+                const captchaReason = detectCaptchaOrBlock();
+                if (captchaReason) {
+                    toggleAutoMode(false, `${captchaReason}，已暂停自动答题，请完成验证后继续。`);
+                    return;
+                }
+            }
             await waitForActiveTime(250);
         }
         if (isStale()) return;
-        recordCurrentMasteryStats();
+        const stats = recordCurrentMasteryStats();
+        if (!stats) {
+            const blockReason = detectCaptchaOrBlock();
+            toggleAutoMode(
+                false,
+                blockReason
+                    ? `${blockReason}，已暂停自动答题，请完成验证后继续。`
+                    : '等待 10 秒仍未加载出知识点卡片，已暂停以避免误跳过当前课程；请检查页面或完成验证后继续。'
+            );
+            return;
+        }
 
         const stopCondition = stopConditionSelect.value;
         const eligibleSelector = stopCondition === 'gray' ? '.item-box.gray' : '.item-box.gray, .item-box.pink';
@@ -3913,13 +3946,19 @@
             getCoursePendingCount,
             isEndedCourseCard,
             startHomeQueue,
-            setStopCondition: (val) => { stopConditionSelect.value = val; }
+            setStopCondition: (val) => { stopConditionSelect.value = val; },
+            runBackgroundHomeScan,
+            cancelBackgroundHomeScan,
+            findAndScrollToIncompleteItem,
+            refreshHostVisibility,
+            onPageReady,
+            MASTER_CACHE_TTL_MS
         };
     }
 
     async function onPageReady() {
         const urlParams = new URLSearchParams(window.location.search);
-        const isBgScanTab = urlParams.get('__zhs_bg_scan') === '1';
+        const isBgScanTab = isBackgroundScanPage();
         const bgScanToken = urlParams.get('__zhs_scan_token') || '';
         if (isBgScanTab) {
             hostEl.style.display = 'none';
@@ -3953,7 +3992,7 @@
                 token: bgScanToken,
                 courseId: currentCourseRunId,
                 status: 'captcha',
-                reason: detectCaptchaOrBlock() || '页面加载超时，可能需要人工验证'
+                reason: detectCaptchaOrBlock() || '页面加载超时，可能需要人工验证或重新登录'
             });
             return;
         }
@@ -3966,10 +4005,10 @@
         }
         if (pageKind === 'home') {
             renderHomeCourseBoard();
-            const lastNotice = getStoredJson('home_queue_last_notice', '');
+            const lastNotice = String(GM_getValue('home_queue_last_notice', '') || '').trim();
             if (lastNotice) {
-                saveStoredJson('home_queue_last_notice', '');
-                setInlineFeedback(homeQueueStatusEl, 'ok', String(lastNotice));
+                GM_setValue('home_queue_last_notice', '');
+                setInlineFeedback(homeQueueStatusEl, 'ok', lastNotice);
             }
             if (scanHomeCoursesFromDom().length === 0) {
                 setTimeout(renderHomeCourseBoard, 1500);
@@ -3982,6 +4021,11 @@
             const expectedCourse = activeQueue.courses[activeQueue.index];
             if (expectedCourse && expectedCourse.recruitAndCourseId === currentCourseRunId) {
                 if (activeQueue.mode === 'scan') {
+                    if (activeQueue.pausedForCaptcha || activeQueue.transport === 'bg') {
+                        log('当前为后台探寻人工验证页，验证完成后请回到首页点击「继续探寻」。');
+                        recordCurrentMasteryStats();
+                        return;
+                    }
                     log(`正在探寻「${expectedCourse.courseName}」掌握度 (${activeQueue.index + 1}/${activeQueue.courses.length})...`);
                     const waitStart = getActiveTime();
                     while (document.querySelectorAll('.item-box').length === 0 && getActiveTime() - waitStart < 8000) {
