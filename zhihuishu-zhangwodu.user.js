@@ -1396,7 +1396,7 @@
             try {
                 const parsedOuter = new URL(href, 'https://onlineweb.zhihuishu.com');
                 const fromParam = parsedOuter.searchParams.get('fromUrl');
-                if (fromParam) targetUrlStr = decodeURIComponent(fromParam);
+                if (fromParam) targetUrlStr = /^https?:\/\//i.test(fromParam) ? fromParam : decodeURIComponent(fromParam);
             } catch (e) { /* use raw href */ }
             if (!isSafeZhihuishuUrl(targetUrlStr)) continue;
 
