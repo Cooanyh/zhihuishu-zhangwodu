@@ -1289,24 +1289,28 @@
                 return '登录状态已失效，需要重新登录';
             }
             const selectors = [
-                '.yidun_modal',
+                '.yidun_modal__wrap',
                 '.yidun_popup',
                 '#tcaptcha_transform_dy',
                 '#tcaptcha_iframe',
-                'iframe[src*="captcha"]',
                 'iframe[src*="turing.captcha"]',
-                '.able-captcha',
+                '.able-captcha-modal',
                 '[class*="captcha-modal"]'
             ];
             for (const sel of selectors) {
                 const el = doc.querySelector ? doc.querySelector(sel) : null;
                 if (!el) continue;
                 const style = typeof window.getComputedStyle === 'function' ? window.getComputedStyle(el) : null;
-                const visible = (!style || (style.display !== 'none' && style.visibility !== 'hidden'))
-                    && el.offsetParent !== null;
-                if (visible || el.tagName === 'IFRAME') {
-                    return '检测到人机验证码，需人工完成验证';
+                if (style && (style.display === 'none' || style.visibility === 'hidden' || parseFloat(style.opacity || '1') <= 0.05)) {
+                    continue;
                 }
+                if (typeof el.getBoundingClientRect === 'function') {
+                    const rect = el.getBoundingClientRect();
+                    if (!rect || rect.width < 80 || rect.height < 80) continue;
+                } else if (el.offsetParent === null) {
+                    continue;
+                }
+                return '检测到人机验证码，需人工完成验证';
             }
         } catch (e) { /* ignore */ }
         return '';
@@ -1540,7 +1544,7 @@
 
                 const startedAt = Date.now();
                 let scanOutcome = null;
-                while (!bgScanCancelled && Date.now() - startedAt < 14000) {
+                while (!bgScanCancelled && Date.now() - startedAt < 22000) {
                     const res = getStoredJson(BG_SCAN_RESULT_KEY, null);
                     if (res && res.token === token) {
                         scanOutcome = res;
@@ -3846,17 +3850,7 @@
         if (isBgScanTab) {
             hostEl.style.display = 'none';
             const waitStart = getActiveTime();
-            while (getActiveTime() - waitStart < 10000) {
-                const captchaReason = detectCaptchaOrBlock();
-                if (captchaReason) {
-                    saveStoredJson(BG_SCAN_RESULT_KEY, {
-                        token: bgScanToken,
-                        courseId: currentCourseRunId,
-                        status: 'captcha',
-                        reason: captchaReason
-                    });
-                    return;
-                }
+            while (getActiveTime() - waitStart < 18000) {
                 if (document.querySelectorAll('.item-box').length > 0) {
                     recordCurrentMasteryStats();
                     saveStoredJson(BG_SCAN_RESULT_KEY, {
@@ -3866,6 +3860,18 @@
                     });
                     try { window.close(); } catch (e) { /* ignore */ }
                     return;
+                }
+                if (getActiveTime() - waitStart >= 1500) {
+                    const captchaReason = detectCaptchaOrBlock();
+                    if (captchaReason) {
+                        saveStoredJson(BG_SCAN_RESULT_KEY, {
+                            token: bgScanToken,
+                            courseId: currentCourseRunId,
+                            status: 'captcha',
+                            reason: captchaReason
+                        });
+                        return;
+                    }
                 }
                 await waitForActiveTime(250);
             }
