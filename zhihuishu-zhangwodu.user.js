@@ -2258,20 +2258,42 @@
             .replace(/<think>[\s\S]*?<\/think>/gi, ' ')
             .replace(/```(?:json)?\s*([\s\S]*?)```/gi, '$1')
             .trim();
-        const jsonMatch = cleaned.match(/\[[\s\S]*\]/);
-        if (!jsonMatch) return resultMap;
-        try {
-            const arr = JSON.parse(jsonMatch[0]);
-            if (!Array.isArray(arr)) return resultMap;
-            const byIndex = new Map(batchItems.map(it => [String(it.questionNumber), it]));
-            for (const entry of arr) {
-                const key = String(entry?.index ?? '');
-                const target = byIndex.get(key);
-                if (!target) continue;
-                const letters = extractAnswerLetters(entry?.answer, target.optionsText, target.questionType);
-                if (letters) resultMap.set(key, letters);
-            }
-        } catch (e) { /* ignore */ }
+        const byIndex = new Map(batchItems.map(it => [String(it.questionNumber), it]));
+        const recordAnswer = (key, rawAns) => {
+            const target = byIndex.get(String(key || ''));
+            if (!target) return;
+            const letters = extractAnswerLetters(rawAns, target.optionsText, target.questionType);
+            if (letters) resultMap.set(String(target.questionNumber), letters);
+        };
+
+        // 1. 尝试完整 JSON 数组或 JSON 对象
+        const jsonMatch = cleaned.match(/(\[[\s\S]*\]|\{[\s\S]*\})/);
+        if (jsonMatch) {
+            try {
+                const parsed = JSON.parse(jsonMatch[0]);
+                if (Array.isArray(parsed)) {
+                    for (const entry of parsed) recordAnswer(entry?.index, entry?.answer);
+                } else if (parsed && typeof parsed === 'object') {
+                    for (const [k, v] of Object.entries(parsed)) recordAnswer(k, v);
+                }
+                if (resultMap.size > 0) return resultMap;
+            } catch (e) { /* 尝试截断抢救与紧凑格式 */ }
+        }
+
+        // 2. 抢救被截断的 JSON 数组片段
+        const partialJsonRegex = /\{\s*"index"\s*:\s*"?(\d+)"?\s*,\s*"answer"\s*:\s*"([^"]*)"/g;
+        let pm;
+        while ((pm = partialJsonRegex.exec(cleaned)) !== null) {
+            recordAnswer(pm[1], pm[2]);
+        }
+        if (resultMap.size > 0) return resultMap;
+
+        // 3. 紧凑格式与行式格式（如 "1:A 2:BC"、"1. A\n2. B"、"第1题：A"）
+        const compactRegex = /(?:第\s*)?(\d+)\s*(?:题)?\s*[:：.、\-]\s*([A-Za-z]+|对|错|正确|错误)/g;
+        let cm;
+        while ((cm = compactRegex.exec(cleaned)) !== null) {
+            recordAnswer(cm[1], cm[2]);
+        }
         return resultMap;
     }
 
@@ -2288,7 +2310,7 @@
             return lines.join('\n');
         }).join('\n\n');
 
-        const prompt = `你是一个专业的在线课程答题助手。请一次性作答以下 ${batchItems.length} 道题，严格返回 JSON 数组，不要有任何多余解释、前缀或后缀，格式为 [{"index":题号数字,"answer":"字母"}]。其中单选题返回单个大写字母如 "A"，多选题返回字母组合如 "AC"，判断题对返回 "A"、错返回 "B"。\n\n${blocks}`;
+        const prompt = `你是一个专业的在线课程答题助手。请一次性作答以下 ${batchItems.length} 道题，严格按「题号:字母」极简格式输出，空格或换行分隔，不要任何解释、JSON 或多余文字（例如：1:A 2:BC 3:A）。其中单选题仅 1 个大写字母，多选题为字母拼接，判断题对用 A、错用 B。\n\n${blocks}`;
         const messages = [{ role: 'user', content: prompt }];
 
         let url, headers, data, providerConfig;
@@ -2314,20 +2336,30 @@
         }
 
         const retryDelays = [1500, 3000, 5000];
+        let parseRetryCount = 0;
         for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
             const res = await gmRequest({ method: 'POST', url, headers, data, timeout: 30000 });
             if (res.ok && res.text) {
+                let snippet = '';
                 try {
                     const responseData = JSON.parse(res.text);
                     const rawContent = providerConfig.parseResponse(responseData);
+                    snippet = String(rawContent || responseData?.message || '空内容').replace(/\s+/g, ' ').slice(0, 80);
                     const parsedMap = parseBatchAiResponse(rawContent, batchItems);
                     if (parsedMap.size > 0) return parsedMap;
-                } catch (e) { /* retry */ }
+                } catch (e) {
+                    snippet = res.text.replace(/\s+/g, ' ').slice(0, 80);
+                }
+                log(`批量 AI 返回无法解析 (HTTP 200)，原始片段: ${snippet || '空'}`);
+                if (parseRetryCount >= 1) break;
+                parseRetryCount++;
+                await waitForActiveTime(1500);
+                continue;
             }
             if (attempt < retryDelays.length) {
-                const retryable = res.networkError || res.timeout || res.status === 429 || res.status >= 500 || res.ok;
+                const retryable = res.networkError || res.timeout || res.status === 429 || res.status >= 500;
                 if (!retryable) break;
-                log(`批量 AI 请求波动 (${res.status || res.statusText || '解析为空'})，${retryDelays[attempt] / 1000} 秒后重试...`);
+                log(`批量 AI 请求波动 (${res.status || res.statusText})，${retryDelays[attempt] / 1000} 秒后重试...`);
                 await waitForActiveTime(retryDelays[attempt]);
             }
         }
