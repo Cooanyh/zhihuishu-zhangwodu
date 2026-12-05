@@ -1,19 +1,20 @@
-![Version](https://img.shields.io/badge/版本-2.2.5-blue?style=flat-square)     [![License](https://img.shields.io/badge/协议-CC%20BY--NC--SA%204.0-orange?style=flat-square)](https://creativecommons.org/licenses/by-nc-sa/4.0/)     [![Author](https://img.shields.io/badge/作者-Coren-orange?style=flat-square)](https://github.com/Cooanyh)
+![Version](https://img.shields.io/badge/版本-2.3.0-blue?style=flat-square)     [![ScriptCat](https://img.shields.io/badge/ScriptCat-发布页-green?style=flat-square)](https://scriptcat.org/zh-CN/script-show-page/4444)     [![License](https://img.shields.io/badge/协议-CC%20BY--NC--SA%204.0-orange?style=flat-square)](https://creativecommons.org/licenses/by-nc-sa/4.0/)     [![Author](https://img.shields.io/badge/作者-Coren-orange?style=flat-square)](https://github.com/Cooanyh)
 # 知到智慧树掌握度答题-AI自动答题脚本 (Zhihuishu AI Auto-Answering)
-### 在智慧树掌握度答题(studywisdomh5)页面辅助完成灰色知识点/红色薄弱点练习。提供 UI 面板，支持免费模式及自定义 AI 服务商(DeepSeek/Zhipu/OpenAI/Gemini/Coren)。未答题或选项状态校验失败时会暂停；默认完成答题后须人工确认提交（可勾选“提交前免确认”开启全自动提交）。
+### 在智慧树掌握度答题各子域与页面中辅助完成「遗漏点」与「薄弱点」练习。提供 Shadow DOM 隔离的中性极简 UI 面板，支持免费模式、题库模式及自定义 AI 服务商（DeepSeek / 硅基流动 / 智谱 GLM / OpenAI 兼容 / Gemini / Coren），支持按 API Key 动态获取模型列表、批量读题并发搜题单次问 AI、后台防冻结常驻运行、多源联网搜题、OCS 冲突治理与中断弹窗提醒。未答题或选项状态校验失败时会暂停；默认完成答题后须人工确认提交（可勾选“提交前免确认”开启全自动提交）。
 
-#### 1.UI面板默认在右上角“AI”字样，点击开启
-#### 3.自动进入答题；页面刷新后可在同一标签页恢复运行
-1. 自动寻找任务：在课程的“知识点掌握”页面，自动定位所有未完成的灰色知识点并进入答题（或红色薄弱点，**取决于用户选择，默认仅灰色未完成**）。
-2. 采用AI答题：读取题目和选项，通过调用 DeepSeek 的AI模型获取答案，并自动在页面上选择正确选项（支持单选和多选）。
-3. 防误提交：有题目未答、答案无效或页面选择状态不匹配时暂停；默认全部处理后弹出人工确认再提交，勾选“提交前免确认”可切换为自动提交。
-4. 循环执行：提交后自动返回并继续处理其他知识点；按卡片序号区分重复名称，防止误选同名知识点或把多张卡片误记为一次尝试。若无法确认卡片与弹窗的对应关系会暂停；同一标签页本轮不会重复进入已经提交过的卡片。
-5. 后台续跑：页面进入后台时暂停等待计时，恢复前台后继续当前步骤，避免浏览器后台节流造成误超时；浏览器彻底冻结页面期间无法执行脚本，恢复后会继续。
-6. 支持多个掌握度页面：/study/mastery或者/study/analysis（见下图示例位置）
-7. 全自动提交：面板新增“提交前免确认（全自动）”开关，默认关闭并持久化；手动开启后答题完成不再弹出原生确认框，关闭时仍等待人工确认。
+#### 脚本发布页：[ScriptCat 脚本猫 #4444](https://scriptcat.org/zh-CN/script-show-page/4444)
+#### 1. 悬浮胶囊默认定位右下角、带外散流光（可在配置中关闭），支持拖拽移动与位置记忆；点击展开「主页 / 配置 / 帮助」面板，基于 `ResizeObserver` 向上自适应视口防底部溢出，配置页测试连接与加载题库支持就地反馈
+#### 2. 自动进入答题；页面刷新或 SPA 跳转后可在同一标签页恢复运行
+1. 全子域自动兼容：匹配 `*.zhihuishu.com` 并结合 URL 与页面特征自动识别掌握度列表、答题页与结算页，无关页面自动隐藏悬浮胶囊。
+2. 多服务商 AI 与动态模型：支持 DeepSeek、硅基流动 (SiliconFlow)、智谱 GLM、OpenAI/兼容中转、Google Gemini、Coren API；填好 API Key 后可一键拉取可用模型列表，配置页内置连通性测试与题库加载就地反馈，无需切回主页即可查看结果。
+3. 批量读题、并发搜题与单次问 AI：自动一次性读取整页题目，并发执行联网搜题（支持 **免费搜题增强（Bing / 360 / 百度百科，默认开启）**、**AI 自带联网（DeepSeek / 智谱 / Gemini）** 以及 **博查 / Tavily / Serper**，失败自动降级纯 AI），再合并为单次批量请求交由 AI 统一作答，大幅提速并节省上下文；批量解析遗漏或失败时自动回退单题重答，且内置 502/429/网络异常三次退避重试。
+4. OCS 等其他答题脚本冲突策略：支持 **自动避让（推荐默认，检测到对方即暂停）**、**隐藏对方悬浮窗并由本脚本主导**、**关闭检测** 三选一。
+5. 防误提交与中断提醒：重构多格式答案提取与自动重试机制；若发生未答出、校验不匹配或冲突暂停，将同时触发系统通知与页内悬浮提醒，默认提交前须人工确认。
+6. 循环执行与后台防冻结常驻：提交后自动返回并继续处理其他「遗漏点」或「薄弱点」；按卡片序号区分重复名称，防止误选同名知识点；内置 Web Worker 定时器与静音 AudioContext 后台防冻结保活，切到其他标签页或最小化窗口时仍可常驻运行不暂停。
+7. 全自动提交：面板提供“提交前免确认（全自动）”开关，默认关闭并持久化；手动开启后答题完成不再弹出原生确认框，关闭时仍等待人工确认。
 #### 测试有限，不确认所有掌握度页面都可以正常使用，有问题的可以提交issue并附带课程链接
 
-> **注意**本脚本需要配合使用AI api key，可以参考知乎文章[极简DeepSeek申请API教程](https://zhuanlan.zhihu.com/p/20578265749)获取Deepseek api key，同时脚本支持多种AI服务商(DeepSeek/Zhipu/OpenAI/Gemini)
+> **注意**本脚本需要配合使用AI api key，可以参考知乎文章[极简DeepSeek申请API教程](https://zhuanlan.zhihu.com/p/20578265749)获取Deepseek api key，同时脚本支持多种AI服务商(DeepSeek/硅基流动/Zhipu/OpenAI/Gemini)
 > 免费模型的速率与并发有限，可能经常卡住，因此有条件建议使用自定义API，默认状态优先免费模式。
 > 成本而言Deepseek目前最便宜，如何获取其他服务商的api key请自行搜索
 
