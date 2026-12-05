@@ -292,15 +292,16 @@
             box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
             user-select: none;
             touch-action: none;
-            transition: transform 0.15s ease, box-shadow 0.15s ease;
+            transition: box-shadow 0.15s ease, border-color 0.15s ease;
         }
         #panel-toggle.dragging,
         #ai-panel.dragging {
             transition: none !important;
+            backdrop-filter: none !important;
             will-change: transform;
             cursor: grabbing !important;
         }
-        #panel-toggle:hover { transform: translateY(-1px); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16); }
+        #panel-toggle:hover { box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16); }
         #panel-toggle.glow-on {
             animation: zhs-halo-pulse 2.4s ease-in-out infinite;
         }
@@ -1127,6 +1128,7 @@
         handleEl.addEventListener('pointerdown', (e) => {
             if (e.button !== 0 && e.pointerType === 'mouse') return;
             if (e.target.closest('button') && handleEl !== e.target && handleEl === panelHeader) return;
+            e.preventDefault();
             const startX = e.clientX;
             const startY = e.clientY;
             const startLeft = parseFloat(targetEl.style.left) || 0;
@@ -1170,15 +1172,16 @@
                     cancelAnimationFrame(rafId);
                     rafId = null;
                 }
-                targetEl.classList.remove('dragging');
                 if (moved) {
                     const finalLeft = Math.round(startLeft + curDx);
                     const finalTop = Math.round(startTop + curDy);
-                    targetEl.style.transform = '';
                     targetEl.style.left = `${finalLeft}px`;
                     targetEl.style.top = `${finalTop}px`;
+                    targetEl.style.transform = '';
+                    void targetEl.offsetWidth;
                     saveStoredJson(storageKey, { left: finalLeft, top: finalTop });
                 }
+                targetEl.classList.remove('dragging');
                 if (onDragEnd) onDragEnd(moved);
             };
             handleEl.addEventListener('pointermove', onMove);
