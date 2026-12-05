@@ -1,59 +1,107 @@
-![Version](https://img.shields.io/badge/版本-2.3.0-blue?style=flat-square)     [![ScriptCat](https://img.shields.io/badge/ScriptCat-发布页-green?style=flat-square)](https://scriptcat.org/zh-CN/script-show-page/4444)     [![License](https://img.shields.io/badge/协议-CC%20BY--NC--SA%204.0-orange?style=flat-square)](https://creativecommons.org/licenses/by-nc-sa/4.0/)     [![Author](https://img.shields.io/badge/作者-Coren-orange?style=flat-square)](https://github.com/Cooanyh)
-# 知到智慧树掌握度答题-AI自动答题脚本 (Zhihuishu AI Auto-Answering)
-### 在智慧树掌握度答题各子域与页面中辅助完成「遗漏点」与「薄弱点」练习。提供 Shadow DOM 隔离的中性极简 UI 面板，支持免费模式、题库模式及自定义 AI 服务商（DeepSeek / 硅基流动 / 智谱 GLM / OpenAI 兼容 / Anthropic 兼容 / Google Gemini），支持按 API Key 动态获取模型列表、批量读题并发搜题单次问 AI、后台防冻结常驻运行、多源联网搜题、OCS 冲突治理与中断弹窗提醒。未答题或选项状态校验失败时会暂停；默认完成答题后须人工确认提交（可勾选“提交前免确认”开启全自动提交）。
+<div align="center">
 
-#### 脚本发布页：[ScriptCat 脚本猫 #4444](https://scriptcat.org/zh-CN/script-show-page/4444)
-#### 1. 悬浮胶囊默认定位右下角、带外散流光（可在配置中关闭），支持拖拽移动与位置记忆；点击展开固定高度的「主页 / 配置 / 帮助」面板（切换标签零跳动），配置页测试连接与加载题库支持就地反馈
-#### 2. 自动进入答题；页面刷新或 SPA 跳转后可在同一标签页恢复运行
-1. 全子域自动兼容：匹配 `*.zhihuishu.com` 并结合 URL 与页面特征自动识别掌握度列表、答题页与结算页，无关页面自动隐藏悬浮胶囊。
-2. 多服务商 AI 与动态模型：支持 DeepSeek、硅基流动 (SiliconFlow)、智谱 GLM、OpenAI 兼容、Anthropic 兼容、Google Gemini；填好 API Key 后可一键拉取可用模型列表，配置页内置连通性测试与题库加载就地反馈，无需切回主页即可查看结果。
-3. 批量读题、并发搜题与单次问 AI：自动一次性读取整页题目，并发执行联网搜题（支持 **免费搜题增强（Bing / 360 / 百度百科，默认开启）**、**AI 自带联网（DeepSeek / 智谱 / Gemini）** 以及 **博查 / Tavily / Serper**，失败自动降级纯 AI），再合并为单次批量请求交由 AI 统一作答，大幅提速并节省上下文；批量解析遗漏或失败时自动回退单题重答，且内置 502/429/网络异常三次退避重试。
-4. OCS 等其他答题脚本冲突策略：支持 **自动避让（推荐默认，检测到对方即暂停）**、**隐藏对方悬浮窗并由本脚本主导**、**关闭检测** 三选一。
-5. 防误提交与中断提醒：重构多格式答案提取与自动重试机制；若发生未答出、校验不匹配或冲突暂停，将同时触发系统通知与页内悬浮提醒，默认提交前须人工确认。
-6. 循环执行与后台防冻结常驻：提交后自动返回并继续处理其他「遗漏点」或「薄弱点」；按卡片序号区分重复名称，防止误选同名知识点；内置 Web Worker 定时器与静音 AudioContext 后台防冻结保活，切到其他标签页或最小化窗口时仍可常驻运行不暂停。
-7. 全自动提交：面板提供“提交前免确认（全自动）”开关，默认关闭并持久化；手动开启后答题完成不再弹出原生确认框，关闭时仍等待人工确认。
-#### 测试有限，不确认所有掌握度页面都可以正常使用，有问题的可以提交issue并附带课程链接
+# 知到智慧树掌握度答题 · AI 自动答题助手
 
-> **注意**本脚本需要配合使用AI api key，可以参考知乎文章[极简DeepSeek申请API教程](https://zhuanlan.zhihu.com/p/20578265749)获取Deepseek api key，同时脚本支持多种AI服务商(DeepSeek/硅基流动/Zhipu/OpenAI/Gemini)
-> 免费模型的速率与并发有限，可能经常卡住，因此有条件建议使用自定义API，默认状态优先免费模式。
-> 成本而言Deepseek目前最便宜，如何获取其他服务商的api key请自行搜索
+**面向智慧树知识点掌握度练习的轻量自动化用户脚本**  
+支持全子域适配 · 批量读题并发搜题 · 后台防冻结常驻 · 多模型兼容 · OCS 冲突治理
 
-示例图片：
-**答题**
-01
-<img src="https://scriptcat.org/api/v2/resource/image/bBvcNGmnDXyWI0vV" width="700" />
-02
-<img src="https://scriptcat.org/api/v2/resource/image/jl073ZWgelMJMTDU" width="700" />
-**AI按钮/面板**
-<img src="https://scriptcat.org/api/v2/resource/image/6lqn1FtYDNRmno5O" width="700" />
+<p>
+  <img src="https://img.shields.io/badge/版本-2.3.0-18181b?style=flat-square" alt="Version 2.3.0" />
+  <a href="https://scriptcat.org/zh-CN/script-show-page/4444"><img src="https://img.shields.io/badge/ScriptCat-安装脚本-10b981?style=flat-square" alt="ScriptCat" /></a>
+  <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/"><img src="https://img.shields.io/badge/协议-CC%20BY--NC--SA%204.0-orange?style=flat-square" alt="License" /></a>
+  <a href="https://github.com/Cooanyh"><img src="https://img.shields.io/badge/作者-Coren-52525b?style=flat-square" alt="Author" /></a>
+  <a href="https://github.com/Cooanyh/zhihuishu-zhangwodu/issues"><img src="https://img.shields.io/badge/反馈-GitHub%20Issues-71717a?style=flat-square" alt="Issues" /></a>
+</p>
 
-#### 新增支持使用的页面
-<img src="https://scriptcat.org/api/v2/resource/image/vfh3E7ybVURLHrSX" width="700" />
+<p>
+  <a href="#快速上手">快速上手</a> ·
+  <a href="#核心特性">核心特性</a> ·
+  <a href="#ai-服务商">AI 服务商</a> ·
+  <a href="#联网搜题怎么选">联网搜题</a> ·
+  <a href="#题库模式配置指南">题库教程</a> ·
+  <a href="#常见问题">常见问题</a> ·
+  <a href="#免责声明">免责声明</a>
+</p>
+
+</div>
 
 ---
 
+## 核心特性
 
-### 支持"题库"：
-
-1. UI 界面：新增"题库模式"选项，并提供 Gist URL 输入框、"题库未命中则自动 AI"的复选框，以及一个手动刷新题库的按钮。
-
-2. 模糊搜索：加入一个经典的 Levenshtein 距离 算法实现，用来计算两个字符串的相似度，实现“90% 模糊匹配”题目后答题。
-
-3. 核心逻辑：
-          * 如果当前是题库模式，就先进行模糊搜索。
-          * 如果找到了，就返回题库答案。
-          * 如果没找到，就检查"自动返回AI答题模式"复选框是否被勾选。
-          * 如果勾选了，就自动调用 AI API（会根据你的"自定义模式"设置或"免费模式"来决定用哪个 AI）。
+- **全子域自动兼容**：匹配 `*.zhihuishu.com`，结合 URL 与页面 DOM 双特征自动识别掌握度列表（`/study/mastery`、`/study/analysis` 等）、答题页与结算页；无关页面自动隐藏悬浮胶囊，不打扰日常看课。
+- **批量读题 + 并发搜题 + 单次问 AI**：进入答题页自动一次性采集整页未作答题目，并发 3 路联网搜题后打包发给 AI 极简返回全部答案，大幅减少等待时间；若单题遗漏或遇到懒加载页面则平滑回退逐题模式。
+- **后台防冻结常驻运行**：内置 Web Worker 定时器与静音 `AudioContext` 保活机制，切换到其他标签页或最小化窗口时仍可持续自动答题、不卡顿不中断。
+- **中性极简 UI（Shadow DOM 完全隔离）**：
+  - 悬浮胶囊默认停靠右下角，带柔和外光晕脉冲（可在「配置」中关闭），支持 GPU 合成层顺滑拖拽与位置记忆；
+  - 展开面板固定高度、三标签分层（`主页` / `配置` / `帮助`），切换页面零跳动；测试连接、获取模型、测试搜索、刷新题库均在当前卡片就地反馈。
+- **防误提交与异常提醒**：默认保留提交前人工确认（可勾选「提交前免确认」开启全自动提交）；遇到未答出、选项状态校验不一致、OCS 冲突或异常暂停时，同时弹出桌面通知与页内提醒条。
 
 ---
-### 如何配置“题库模式”
-“题库模式”允许脚本从你指定的 URL（例如 Gist）加载一个 JSON 格式的题库文件，然后通过模糊匹配（90% 相似度）在题库中搜索答案。
 
-#### 第 1 步：创建你的题库 JSON 文件
-这是最关键的一步。需要创建一个 .json 文件，其内容必须是一个 JSON 数组，数组中的每个元素是一个包含 q 和 a 的对象。
-**标准格式:**（最简单的方法就是把题库和标准格式交给AI帮忙修改为标准格式）
+## 快速上手
 
-```
+1. **安装脚本**  
+   在浏览器安装 [ScriptCat（脚本猫）](https://scriptcat.org/) 或 Tampermonkey 扩展，然后前往 [**ScriptCat 发布页 (#4444)**](https://scriptcat.org/zh-CN/script-show-page/4444) 一键安装（或导入本仓库的 [`zhihuishu-zhangwodu.user.js`](./zhihuishu-zhangwodu.user.js)）。
+2. **选择答题模式（新手直接用免费模式即可）**  
+   打开智慧树课程的「知识点掌握」页面，点击右下角 **「AI 助手」** 胶囊展开面板：
+   - **免费 AI**：开箱即用，无需填写 Key；
+   - **自定义 AI（更稳更快）**：切到「配置」页，选好服务商并填入 API Key，点击 **「获取模型」** 挑选模型后点 **「测试连接」** 确认通畅。
+3. **开始运行**  
+   回到「主页」，选择要刷的知识点范围（默认仅刷 **「遗漏点」**，可在「配置」中改为 **「遗漏点 + 薄弱点」**），点击 **「开始自动答题」**。如需无人值守挂机，开启 **「提交前免确认 (全自动)」** 开关即可。
+
+---
+
+## AI 服务商
+
+> 免费代理节点受公共并发限制，高峰期可能出现 502/排队；如追求稳定极速体验，建议申请自有 API Key（[极简 DeepSeek 申请 API 教程](https://zhuanlan.zhihu.com/p/20578265749)）。
+
+| 服务商 | 按 Key 拉取模型 | 服务商自带联网 | 适用场景 |
+| :--- | :---: | :---: | :--- |
+| **免费模式** | — | 转为免费搜题 | 零配置快速体验 |
+| **DeepSeek** | 支持 | 支持 | 性价比高、中文课程题稳定（已自动关闭思考链防截断） |
+| **硅基流动 (SiliconFlow)** | 支持 | — | 模型丰富，支持国内高速直连多种开源模型 |
+| **智谱 GLM (Zhipu)** | 支持 | 支持 | 中文理解强，支持 GLM-4-Flash 等轻量模型 |
+| **OpenAI 兼容** | 支持 | — | 适配 OpenAI 官方及各类 OpenAI 格式中转站 |
+| **Anthropic 兼容** | 支持 | — | 适配 Claude 官方及 Anthropic Messages 格式中转站 |
+| **Google (Gemini)** | 支持 | 支持 | Key 通过请求头安全传递，支持原生 Search Grounding |
+
+---
+
+## 联网搜题怎么选
+
+在「配置」→「联网搜题增强」中按需选择，默认已开启最省心的免费方案：
+
+| 模式 | 需要额外 Key？ | 说明 |
+| :--- | :---: | :--- |
+| **免费搜题增强（默认·推荐）** | 否 | 自动通过 Bing / 360 / 百度百科检索参考摘要后再交给 AI 判断 |
+| **使用 AI 自带联网** | 否 | 直接开启 DeepSeek / 智谱 / Gemini 原生联网能力（其他服务商自动回退免费搜题） |
+| **博查 / Tavily / Serper** | 是 | 适合已有独立搜索 API Key 的进阶用户（博查中文较准，Serper/Tavily 适合综合与英文） |
+| **不联网** | 否 | 仅靠 AI 自身知识作答，响应最快 |
+
+---
+
+## OCS 等其他脚本冲突策略
+
+如果你同时安装了 OCS 等网课脚本，可在「配置」中选择处理方式：
+
+- **自动避让（推荐·默认）**：检测到 OCS 等脚本处于活跃状态时自动暂停，避免两边抢点击导致选项出错或误交卷。
+- **隐藏对方悬浮窗并由本脚本主导**：在掌握度相关页面隐藏对方悬浮窗（不修改其自身配置），选项若被抢改会重设校验一次。
+- **不检测**：确认未启用其他答题脚本时可选，零额外开销。
+
+---
+
+## 题库模式配置指南
+
+脚本支持加载远程 JSON 题库，先进行 O(1) 精确匹配，未命中再以长度差剪枝的 Levenshtein 算法做 **90% 相似度模糊匹配**，还支持开启「题库没查到时自动问 AI」。
+
+<details>
+<summary>点击展开：4 步配置 GitHub Gist 题库（含标准 JSON 格式）</summary>
+
+#### 第 1 步：准备标准题库 JSON 文件
+文件内容必须是一个 JSON 数组，每条包含 `"q"`（完整题干，无需题号）和 `"a"`（单选 `"A"`、多选 `"ABCD"`、判断 `"A"` 对 / `"B"` 错）：
+
+```json
 [
   {
     "q": "这里是题目的完整题干，不需要包含题号。",
@@ -69,43 +117,65 @@
   }
 ]
 ```
-**说明:**
-            1. "q": 问题 (Question)必须是字符串。参考上面的示例，请放入完整的题干，例如：“‘三个代表’重要思想的核心观点是什么？”  脚本会自动去除题干开头的题号（如 "1."、"一、"）和空格，所以你需确保核心文字的匹配度。
 
-            2. "a": 答案 (Answer)必须是字符串。参考上面的示例，单选题: "A"；多选题: "ABC" (将所有正确选项字母连在一起)；判断题: "A" (代表“对”或“T”) 或 "B" (代表“错”或“F”)。
+#### 第 2 步：托管题库（以 GitHub Gist 为例）
+1. 登录 [gist.github.com](https://gist.github.com/)，创建一个以 `.json` 结尾的文件（如 `my_quiz_bank.json`）。
+2. 粘贴上述 JSON 内容并点击 **Create public gist**。
+3. 点击右上角 **Raw** 按钮，复制新页面的纯文本 URL（形如 `https://gist.githubusercontent.com/<user>/<id>/raw/<rev>/my_quiz_bank.json`）。
 
-题库地址请使用你自行托管的 JSON 文件；URL 格式示例见下方。
+#### 第 3 步：填入脚本并加载
+1. 展开脚本面板，进入「配置」→「本地/远程题库」，粘贴 Raw URL 后点击 **「刷新题库」**。
+2. 卡片下方会直接提示加载结果（如 `题库加载成功！共 XXX 条有效记录。`）。
+3. 切回「主页」，将答题模式切换为 **「题库」** 即可。
 
-#### 第 2 步：托管你的题库文件 (以 Gist为例)
+#### 第 4 步：按需开启「题库没查到时自动问 AI」
+- **开启（推荐）**：题库优先，未命中自动转由 AI 作答；
+- **关闭**：完全依赖本地题库，未命中则跳过该题并暂停提交，避免误交空题。
 
-你需要一个能公开访问的、返回纯文本 JSON 内容的 URL。GitHub Gist 是最简单免费的选择。
-1. 访问 gist.github.com 并登录你的 GitHub 账号。
-2. 在第一个文件名框中，给你的题库起个名字，必须以 .json 结尾，例如：my_quiz_bank.json。
-3. 将你准备好的 JSON 格式题库内容，完整粘贴到下面的大文本框中。
-4. 点击右下角的 "Create public gist" 按钮来创建。
-5. 创建成功后，页面会跳转。在你的 Gist 页面右上角，找到一个 "Raw" 按钮，点击它。
-6. 浏览器会打开一个新的页面，只显示你的 JSON 文本内容。复制这个页面的 URL。
-7. 这个 URL 应该看起来像这样：https://gist.githubusercontent.com/你的用户名/一长串ID/raw/一个版本ID/my_quiz_bank.json
-
-#### 第 3 步：在脚本中配置题库
-1. 在智慧树的页面打开脚本面板（点击 "AI" 按钮）。
-2. 找到 “答题模式” 下拉菜单，选择 “题库模式 (Gist/JSON)”。
-3. 此时下方会显示题库设置。在 “题库 JSON 地址” 输入框中，粘贴你上一步复制的 "Raw" URL。
-4. 点击 “刷新/加载题库” 按钮。
-5. 观察下方的状态日志。如果一切顺利，你应该会看到日志显示：“题库加载成功！共 XXX 条有效记录。”
-6. 
-#### 第 4 步：理解“题库未命中则自动 AI”
-在题库设置中，有一个复选框：“题库未命中则自动 AI”。
-1. 如果你勾选了它（推荐）：
-脚本会先在你的题库里进行模糊搜索。如果没有找到相似度 90% 以上的答案（即“未命中”），脚本不会跳过这道题。相反，它会自动调用 AI（根据你的“自定义 AI”或“免费模式”设置）来回答这道题。效果：题库能答的用题库，题库没有的用 AI。
-2. 如果你不勾选它：
-脚本只会搜索你的题库。如果没有找到答案，脚本会直接跳过这道题（在日志中显示“未找到答案”），不会去调用 AI。效果：完全依赖你的题库，适用于题库非常全、或者你不想使用任何 AI 的情况。配置完成后，点击“开始自动答题”，脚本就会按照你的设置运行了。
-
+</details>
 
 ---
-**免责声明**
+
+## 常见问题
+
+- **为什么默认不会自动交卷？**  
+  为防止 AI 偶发误答直接影响课程成绩，脚本默认开启提交前 `confirm` 人工确认；需要连续挂机时，在「主页」打开 **「提交前免确认 (全自动)」** 开关即可（状态会持久化记住）。
+- **为什么提交过一次且未满分的知识点不会再刷？**  
+  为避免同一知识点因未满分而陷入无限重刷死循环，本轮已提交过的卡片会记录在当前标签页会话中；如需重刷，点击主页 **「重置记录」** 即可清零。
+- **遇到部分掌握度新页面没反应怎么办？**  
+  v2.3.0 已放宽至 `*.zhihuishu.com` 并启用了 URL + DOM 双重识别；如果遇到全新改版界面仍未触发，欢迎在 [GitHub Issues](https://github.com/Cooanyh/zhihuishu-zhangwodu/issues) 附上页面网址与结构截图反馈。
+
+---
+
+## 运行示例
+
+<details>
+<summary>点击查看界面与答题示例截图</summary>
+
+**答题过程**  
+<img src="https://scriptcat.org/api/v2/resource/image/bBvcNGmnDXyWI0vV" width="700" alt="答题示例 01" />  
+<img src="https://scriptcat.org/api/v2/resource/image/jl073ZWgelMJMTDU" width="700" alt="答题示例 02" />
+
+**脚本控制面板**  
+<img src="https://scriptcat.org/api/v2/resource/image/6lqn1FtYDNRmno5O" width="700" alt="面板示例" />
+
+**多掌握度页面适配**  
+<img src="https://scriptcat.org/api/v2/resource/image/vfh3E7ybVURLHrSX" width="700" alt="掌握度页面适配示例" />
+
+</details>
+
+---
+
+## 免责声明
+
 - 本脚本仅供个人学习与研究网页自动化原理使用，不得将其用于包括但不限于恶意访问、批量数据采集、非授权控制计算机信息系统等违法违规行为。
 - 使用本脚本所造成的任何法律风险、经济损失或账号封禁，由使用者自行承担，与作者无关。
 - 作者不提供任何违法违规场景的技术指导，也不对任何非学习用途的使用结果负责。
 - 本脚本不针对任何特定网站，所有示例仅用于技术演示与学习研究，用户可根据自身需求修改。
-- 严禁将本脚本用于任何违反法律法规、侵犯他人权益或违反网站/平台使用协议的行为，所有使用风险由用户自行承担。 如您不同意上述条款，请立即删除本脚本并停止使用。
+- 严禁将本脚本用于任何违反法律法规、侵犯他人权益或违反网站/平台使用协议的行为，所有使用风险由用户自行承担。如您不同意上述条款，请立即删除本脚本并停止使用。
+
+---
+
+<div align="center">
+  <sub>基于 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh">CC BY-NC-SA 4.0</a> 协议开源 · Made by <a href="https://github.com/Cooanyh">Coren</a></sub>
+</div>
