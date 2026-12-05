@@ -976,6 +976,13 @@
                             <span class="slider"></span>
                         </span>
                     </label>
+                    <label class="toggle-row" style="padding: 6px 8px;">
+                        <span style="font-size: 12px;">展示学生首页掌握度看板</span>
+                        <span class="switch">
+                            <input type="checkbox" id="show-home-board">
+                            <span class="slider"></span>
+                        </span>
+                    </label>
                 </div>
             </div>
 
@@ -1051,6 +1058,7 @@
     const stopConditionSelect = $('stop-condition');
     const stopConditionHintEl = $('stop-condition-hint');
     const capsuleGlowCheckbox = $('capsule-glow');
+    const showHomeBoardCheckbox = $('show-home-board');
     const providerSelect = $('provider-select');
     const apiKeyInput = $('api-key');
     const apiKeyLabel = $('api-key-label');
@@ -1477,7 +1485,7 @@
 
     function renderHomeCourseBoard() {
         const pageKind = detectPageKind();
-        if (pageKind !== 'home') {
+        if (pageKind !== 'home' || !showHomeBoardCheckbox.checked) {
             homeCourseCard.classList.add('hidden');
             return;
         }
@@ -1927,6 +1935,7 @@
     ocsConflictSelect.value = savedOcsMode;
     capsuleGlowCheckbox.checked = GM_getValue('capsule_glow', true);
     toggleButton.classList.toggle('glow-on', capsuleGlowCheckbox.checked);
+    showHomeBoardCheckbox.checked = GM_getValue('show_home_board', true);
 
     let savedProvider = GM_getValue('api_provider', 'deepseek');
     if (!API_PROVIDERS[savedProvider]) {
@@ -2176,6 +2185,10 @@
     capsuleGlowCheckbox.addEventListener('change', () => {
         GM_setValue('capsule_glow', capsuleGlowCheckbox.checked);
         toggleButton.classList.toggle('glow-on', capsuleGlowCheckbox.checked);
+    });
+    showHomeBoardCheckbox.addEventListener('change', () => {
+        GM_setValue('show_home_board', showHomeBoardCheckbox.checked);
+        renderHomeCourseBoard();
     });
 
     function handleProviderChange() {
@@ -3958,7 +3971,12 @@
             findAndScrollToIncompleteItem,
             refreshHostVisibility,
             onPageReady,
-            MASTER_CACHE_TTL_MS
+            MASTER_CACHE_TTL_MS,
+            setShowHomeBoard: (val) => {
+                showHomeBoardCheckbox.checked = Boolean(val);
+                GM_setValue('show_home_board', showHomeBoardCheckbox.checked);
+                renderHomeCourseBoard();
+            }
         };
     }
 
@@ -4016,7 +4034,20 @@
                 GM_setValue('home_queue_last_notice', '');
                 setInlineFeedback(homeQueueStatusEl, 'ok', lastNotice);
             }
-            if (scanHomeCoursesFromDom().length === 0) {
+            const activeHomeScan = getActiveHomeQueue();
+            if (activeHomeScan && activeHomeScan.mode === 'scan' && activeHomeScan.transport === 'bg') {
+                const curCourse = activeHomeScan.courses[activeHomeScan.index];
+                if (activeHomeScan.pausedForCaptcha) {
+                    setScanOverlayState(
+                        'captcha',
+                        `探寻受阻：${curCourse?.courseName || '当前课程'}`,
+                        '检测到上次后台探寻因验证暂停。完成验证后可点击「继续探寻」，或点「打开验证页」重新打开。'
+                    );
+                } else if (typeof GM_openInTab === 'function') {
+                    runBackgroundHomeScan();
+                }
+            }
+            if (showHomeBoardCheckbox.checked && scanHomeCoursesFromDom().length === 0) {
                 setTimeout(renderHomeCourseBoard, 1500);
                 setTimeout(renderHomeCourseBoard, 3500);
             }
@@ -4034,10 +4065,23 @@
                     }
                     log(`正在探寻「${expectedCourse.courseName}」掌握度 (${activeQueue.index + 1}/${activeQueue.courses.length})...`);
                     const waitStart = getActiveTime();
-                    while (document.querySelectorAll('.item-box').length === 0 && getActiveTime() - waitStart < 8000) {
+                    let fgCaptchaReason = '';
+                    while (document.querySelectorAll('.item-box').length === 0 && getActiveTime() - waitStart < 10000) {
+                        if (getActiveTime() - waitStart >= 1500) {
+                            fgCaptchaReason = detectCaptchaOrBlock();
+                            if (fgCaptchaReason) break;
+                        }
                         await waitForActiveTime(250);
                     }
-                    recordCurrentMasteryStats();
+                    const stats = recordCurrentMasteryStats();
+                    if (!stats) {
+                        const msg = fgCaptchaReason
+                            ? `探寻「${expectedCourse.courseName}」受阻（${fgCaptchaReason}），已暂停。完成验证并看到知识点后刷新本页即可继续。`
+                            : `探寻「${expectedCourse.courseName}」超时（10 秒内未加载出知识点），已暂停以免误跳过。`;
+                        log(msg);
+                        notifyInterruption(msg);
+                        return;
+                    }
                     advanceHomeQueue({ status: 'scanned' });
                     return;
                 }
