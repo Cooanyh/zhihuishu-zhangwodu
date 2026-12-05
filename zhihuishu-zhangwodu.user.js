@@ -1724,7 +1724,8 @@
         const queue = getActiveHomeQueue();
         if (!queue) return false;
         const cur = queue.courses[queue.index];
-        if (cur && currentOutcome) {
+        if (!cur || cur.recruitAndCourseId !== currentCourseRunId) return false;
+        if (currentOutcome) {
             queue.summary.push({ courseName: cur.courseName, ...currentOutcome });
         }
         writeSessionStorage(getAutoModeStorageKey(), '0');
@@ -2270,7 +2271,12 @@
         log('已取消后台探寻进展。');
     });
     startButton.addEventListener('click', () => {
-        if (autoMode) clearHomeQueue();
+        if (autoMode) {
+            const activeQueue = getActiveHomeQueue();
+            if (activeQueue?.courses?.[activeQueue.index]?.recruitAndCourseId === currentCourseRunId) {
+                clearHomeQueue();
+            }
+        }
         toggleAutoMode(!autoMode);
     });
     clearLogBtn.addEventListener('click', () => { statusLog.innerHTML = ''; });
@@ -3650,7 +3656,7 @@
 
         if (!targetItem) {
             const activeQueue = getActiveHomeQueue();
-            if (activeQueue && activeQueue.mode === 'auto') {
+            if (activeQueue && activeQueue.mode === 'auto' && activeQueue.courses[activeQueue.index]?.recruitAndCourseId === currentCourseRunId) {
                 const outcome = eligibleItems.length > 0 ? 'partial' : 'done';
                 log(eligibleItems.length > 0
                     ? `当前课程剩余 ${eligibleItems.length} 个${logMessage}本轮已尝试，切换下一门课程...`
