@@ -150,13 +150,13 @@
 ## 运行示例
 
 **主页控制面板与批量日志**
-<img src="./assets/preview-home.png" width="760" alt="主页控制面板示例" />
+<img src="https://raw.githubusercontent.com/Cooanyh/zhihuishu-zhangwodu/main/assets/preview-home.png" width="760" alt="主页控制面板示例" />
 
 **配置页（动态拉取模型 · 就地反馈 · 通俗说明）**
-<img src="./assets/preview-settings.png" width="760" alt="配置面板示例" />
+<img src="https://raw.githubusercontent.com/Cooanyh/zhihuishu-zhangwodu/main/assets/preview-settings.png" width="760" alt="配置面板示例" />
 
 **答题页面与右下角外光晕悬浮胶囊**
-<img src="./assets/preview-exam-capsule.png" width="760" alt="答题页与悬浮胶囊示例" />
+<img src="https://raw.githubusercontent.com/Cooanyh/zhihuishu-zhangwodu/main/assets/preview-exam-capsule.png" width="760" alt="答题页与悬浮胶囊示例" />
 
 ---
 
