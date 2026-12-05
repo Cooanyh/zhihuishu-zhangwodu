@@ -292,8 +292,8 @@
     quizbankUrlInput.value = GM_getValue('quizbank_url', '');
     fallbackAiCheckbox.checked = GM_getValue('fallback_ai', false);
     stopConditionSelect.value = GM_getValue('stop_condition', 'gray');
-    // 默认开启：答题完成后直接提交，不再弹原生确认框
-    autoSubmitCheckbox.checked = GM_getValue('auto_submit', true);
+    // 默认关闭：保留提交前人工确认；用户勾选后会持久化为全自动提交
+    autoSubmitCheckbox.checked = GM_getValue('auto_submit', false);
 
 
     function updateUIVisibility() {
