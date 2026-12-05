@@ -1849,6 +1849,7 @@
         log('正在从 Gist/URL 加载题库...');
         quizBank = [];
         quizBankExactMap = new Map();
+        answerCache.clear();
         GM_xmlhttpRequest({
             method: 'GET',
             url,
@@ -1864,6 +1865,7 @@
                             for (const item of quizBank) {
                                 if (!quizBankExactMap.has(item._normQ)) quizBankExactMap.set(item._normQ, item.a);
                             }
+                            answerCache.clear();
                             const okMsg = `题库加载成功！共 ${quizBank.length} 条有效记录。`;
                             setInlineFeedback(quizbankTestResultEl, 'ok', okMsg);
                             log(okMsg);
@@ -2370,7 +2372,7 @@
             return lines.join('\n');
         }).join('\n\n');
 
-        const sysPrompt = '你是一个严格按格式输出的答题引擎。禁止输出任何思考过程、分析、解释或开场白。严格按「题号:大写字母」输出并用空格分隔，例如：1:A 2:BC 3:A。单选/判断只输出1个字母（判断对=A 错=B），多选输出字母拼接。';
+        const sysPrompt = '你是一个严格按格式输出的答题引擎。禁止输出任何思考过程、分析、解释或开场白。严格按「题号:大写字母」输出并用空格分隔，例如：1:A 2:BC 3:A。单选/判断只输出1个对应所给选项顺序的大写字母，多选输出字母拼接。';
         const userPrompt = `请一次性作答以下 ${batchItems.length} 道题：\n\n${blocks}\n\n严格按 1:A 2:BC 格式直接输出结果：`;
         const messages = [
             { role: 'system', content: sysPrompt },
