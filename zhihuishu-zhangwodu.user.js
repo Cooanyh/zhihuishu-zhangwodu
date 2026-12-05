@@ -294,29 +294,41 @@
             touch-action: none;
             transition: transform 0.15s ease, box-shadow 0.15s ease;
         }
-        #panel-toggle:hover { transform: translateY(-1px); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16); }
-        #panel-toggle.glow-on::before,
-        #panel-toggle.glow-on::after {
-            content: '';
-            position: absolute;
-            inset: -3px;
-            border-radius: 999px;
-            border: 1.5px solid rgba(16, 185, 129, 0.55);
-            pointer-events: none;
-            animation: zhs-ripple 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+        #panel-toggle.dragging,
+        #ai-panel.dragging {
+            transition: none !important;
+            will-change: transform;
+            cursor: grabbing !important;
         }
-        #panel-toggle.glow-on::after {
-            animation-delay: 1.2s;
-            border-color: rgba(24, 24, 27, 0.28);
+        #panel-toggle:hover { transform: translateY(-1px); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16); }
+        #panel-toggle.glow-on {
+            animation: zhs-halo-pulse 2.4s ease-in-out infinite;
+        }
+        #panel-toggle.glow-on.dragging {
+            animation: none;
         }
         #panel-toggle.running {
             border-color: #10b981;
             color: #065f46;
         }
-        #panel-toggle.running.glow-on::before { border-color: rgba(16, 185, 129, 0.78); }
-        @keyframes zhs-ripple {
-            0% { transform: scale(1); opacity: 0.85; }
-            100% { transform: scale(1.42, 1.75); opacity: 0; }
+        #panel-toggle.running.glow-on {
+            animation: zhs-halo-pulse-running 1.9s ease-in-out infinite;
+        }
+        @keyframes zhs-halo-pulse {
+            0%, 100% {
+                box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12), 0 0 0 0 rgba(16, 185, 129, 0.36);
+            }
+            50% {
+                box-shadow: 0 6px 20px rgba(0, 0, 0, 0.14), 0 0 14px 6px rgba(16, 185, 129, 0.28), 0 0 0 9px rgba(16, 185, 129, 0);
+            }
+        }
+        @keyframes zhs-halo-pulse-running {
+            0%, 100% {
+                box-shadow: 0 4px 14px rgba(16, 185, 129, 0.18), 0 0 0 0 rgba(16, 185, 129, 0.5);
+            }
+            50% {
+                box-shadow: 0 6px 22px rgba(16, 185, 129, 0.25), 0 0 18px 8px rgba(16, 185, 129, 0.35), 0 0 0 11px rgba(16, 185, 129, 0);
+            }
         }
         .toggle-dot {
             width: 8px;
@@ -1119,33 +1131,59 @@
             const startY = e.clientY;
             const startLeft = parseFloat(targetEl.style.left) || 0;
             const startTop = parseFloat(targetEl.style.top) || 0;
+            const rect = targetEl.getBoundingClientRect();
+            const width = rect.width || estWidth;
+            const height = rect.height || estHeight;
+            const maxLeft = Math.max(8, window.innerWidth - width - 8);
+            const maxTop = Math.max(8, window.innerHeight - height - 8);
             moved = false;
+            let rafId = null;
+            let curDx = 0;
+            let curDy = 0;
             handleEl.setPointerCapture(e.pointerId);
 
+            const applyFrame = () => {
+                rafId = null;
+                targetEl.style.transform = `translate3d(${curDx}px, ${curDy}px, 0)`;
+            };
+
             const onMove = (ev) => {
-                const dx = ev.clientX - startX;
-                const dy = ev.clientY - startY;
-                if (!moved && Math.hypot(dx, dy) > 4) moved = true;
+                const rawDx = ev.clientX - startX;
+                const rawDy = ev.clientY - startY;
+                if (!moved && Math.hypot(rawDx, rawDy) > 4) {
+                    moved = true;
+                    targetEl.classList.add('dragging');
+                }
                 if (moved) {
-                    const rect = targetEl.getBoundingClientRect();
-                    const clamped = clampBoxPosition(startLeft + dx, startTop + dy, rect.width || estWidth, rect.height || estHeight);
-                    targetEl.style.left = `${clamped.left}px`;
-                    targetEl.style.top = `${clamped.top}px`;
+                    const nextLeft = Math.min(Math.max(8, startLeft + rawDx), maxLeft);
+                    const nextTop = Math.min(Math.max(8, startTop + rawDy), maxTop);
+                    curDx = nextLeft - startLeft;
+                    curDy = nextTop - startTop;
+                    if (rafId === null) rafId = requestAnimationFrame(applyFrame);
                 }
             };
-            const onUp = () => {
+            const finishDrag = () => {
                 handleEl.removeEventListener('pointermove', onMove);
-                handleEl.removeEventListener('pointerup', onUp);
+                handleEl.removeEventListener('pointerup', finishDrag);
+                handleEl.removeEventListener('pointercancel', finishDrag);
+                if (rafId !== null) {
+                    cancelAnimationFrame(rafId);
+                    rafId = null;
+                }
+                targetEl.classList.remove('dragging');
                 if (moved) {
-                    saveStoredJson(storageKey, {
-                        left: parseFloat(targetEl.style.left),
-                        top: parseFloat(targetEl.style.top)
-                    });
+                    const finalLeft = Math.round(startLeft + curDx);
+                    const finalTop = Math.round(startTop + curDy);
+                    targetEl.style.transform = '';
+                    targetEl.style.left = `${finalLeft}px`;
+                    targetEl.style.top = `${finalTop}px`;
+                    saveStoredJson(storageKey, { left: finalLeft, top: finalTop });
                 }
                 if (onDragEnd) onDragEnd(moved);
             };
             handleEl.addEventListener('pointermove', onMove);
-            handleEl.addEventListener('pointerup', onUp);
+            handleEl.addEventListener('pointerup', finishDrag);
+            handleEl.addEventListener('pointercancel', finishDrag);
         });
 
         window.addEventListener('resize', () => {
