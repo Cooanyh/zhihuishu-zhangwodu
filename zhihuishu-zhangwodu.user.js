@@ -14,6 +14,7 @@
 // @connect      api.deepseek.com
 // @connect      api.siliconflow.cn
 // @connect      api.openai.com
+// @connect      api.anthropic.com
 // @connect      generativelanguage.googleapis.com
 // @connect      gist.githubusercontent.com
 // @connect      cn.bing.com
@@ -83,6 +84,23 @@
         return `${raw}/models`;
     }
 
+    function normalizeAnthropicMessagesUrl(inputUrl, defaultUrl) {
+        const raw = String(inputUrl || '').trim();
+        if (!raw) return defaultUrl;
+        const clean = raw.replace(/\/+$/, '');
+        if (/\/messages$/i.test(clean)) return clean;
+        if (/\/v\d+$/i.test(clean)) return `${clean}/messages`;
+        return `${clean}/v1/messages`;
+    }
+
+    function deriveAnthropicModelsUrl(messagesOrBaseUrl, defaultUrl) {
+        const raw = String(messagesOrBaseUrl || defaultUrl || '').trim().replace(/\/+$/, '');
+        if (/\/messages$/i.test(raw)) return raw.replace(/\/messages$/i, '/models');
+        if (/\/models$/i.test(raw)) return raw;
+        if (/\/v\d+$/i.test(raw)) return `${raw}/models`;
+        return `${raw}/v1/models`;
+    }
+
     // --- 2. AI 服务商配置中心（不预填模型，支持按 Key 拉取） ---
     const API_PROVIDERS = {
         deepseek: {
@@ -95,7 +113,7 @@
             buildHeaders: (key) => ({ 'Content-Type': 'application/json', 'Authorization': `Bearer ${key}` }),
             buildPayload: (messages, model) => {
                 const payload = { model, messages, max_tokens: 256, temperature: 0 };
-                if (/v4/i.test(model)) payload.thinking = { type: 'disabled' };
+                if (/(?:v4|flash|reasoner)/i.test(model)) payload.thinking = { type: 'disabled' };
                 return payload;
             },
             parseResponse: (data) => {
@@ -111,7 +129,11 @@
             buildUrl: (baseUrl) => normalizeOpenAiChatUrl(baseUrl, 'https://api.siliconflow.cn/v1/chat/completions'),
             buildModelsUrl: (baseUrl) => deriveModelsEndpoint(baseUrl, 'https://api.siliconflow.cn/v1/chat/completions'),
             buildHeaders: (key) => ({ 'Content-Type': 'application/json', 'Authorization': `Bearer ${key}` }),
-            buildPayload: (messages, model) => ({ model, messages, max_tokens: 256, temperature: 0 }),
+            buildPayload: (messages, model) => {
+                const payload = { model, messages, max_tokens: 256, temperature: 0 };
+                if (/(?:qwen3|thinking)/i.test(model)) payload.enable_thinking = false;
+                return payload;
+            },
             parseResponse: (data) => {
                 const msg = data?.choices?.[0]?.message;
                 return msg?.content || msg?.reasoning_content || null;
@@ -127,7 +149,7 @@
             buildHeaders: (key) => ({ 'Content-Type': 'application/json', 'Authorization': `Bearer ${key}` }),
             buildPayload: (messages, model, opts = {}) => {
                 const payload = { model, messages, max_tokens: 256, temperature: 0 };
-                if (/(?:4\.5|glm-z|thinking)/i.test(model)) {
+                if (/(?:4\.5|flash|glm-z|thinking)/i.test(model)) {
                     payload.thinking = { type: 'disabled' };
                 }
                 if (opts.nativeSearch) {
@@ -141,7 +163,7 @@
             }
         },
         openai: {
-            name: 'OpenAI / 兼容中转',
+            name: 'OpenAI 兼容 (OpenAI / 中转站)',
             defaultUrl: 'https://api.openai.com/v1/chat/completions',
             supportsNativeSearch: false,
             supportsModelFetch: true,
@@ -152,6 +174,33 @@
             parseResponse: (data) => {
                 const msg = data?.choices?.[0]?.message;
                 return msg?.content || msg?.reasoning_content || null;
+            }
+        },
+        anthropic: {
+            name: 'Anthropic 兼容 (Claude / 中转站)',
+            defaultUrl: 'https://api.anthropic.com/v1/messages',
+            supportsNativeSearch: false,
+            supportsModelFetch: true,
+            buildUrl: (baseUrl) => normalizeAnthropicMessagesUrl(baseUrl, 'https://api.anthropic.com/v1/messages'),
+            buildModelsUrl: (baseUrl) => deriveAnthropicModelsUrl(baseUrl, 'https://api.anthropic.com/v1/messages'),
+            buildHeaders: (key) => ({
+                'Content-Type': 'application/json',
+                'x-api-key': key,
+                'anthropic-version': '2023-06-01'
+            }),
+            buildPayload: (messages, model) => {
+                const sysMsgs = messages.filter(m => m.role === 'system').map(m => m.content).join('\n');
+                const nonSys = messages.filter(m => m.role !== 'system').map(m => ({
+                    role: m.role === 'assistant' ? 'assistant' : 'user',
+                    content: m.content
+                }));
+                const payload = { model, max_tokens: 256, temperature: 0, messages: nonSys };
+                if (sysMsgs) payload.system = sysMsgs;
+                return payload;
+            },
+            parseResponse: (data) => {
+                const blocks = Array.isArray(data?.content) ? data.content : [];
+                return blocks.filter(b => b?.type === 'text' && b.text).map(b => b.text).join('\n') || null;
             }
         },
         gemini: {
@@ -170,28 +219,24 @@
             // Key 放在请求头，不拼在 URL 查询串
             buildHeaders: (key) => ({ 'Content-Type': 'application/json', 'x-goog-api-key': key }),
             buildPayload: (messages, model, opts = {}) => {
+                const sysText = messages.filter(m => m.role === 'system').map(m => m.content).join('\n');
+                const chatMsgs = messages.filter(m => m.role !== 'system');
                 const payload = {
-                    contents: messages.map(msg => ({
+                    contents: chatMsgs.map(msg => ({
                         role: msg.role === 'assistant' ? 'model' : 'user',
                         parts: [{ text: msg.content }]
                     })),
                     generationConfig: { maxOutputTokens: 256, temperature: 0 }
                 };
+                if (sysText) {
+                    payload.systemInstruction = { parts: [{ text: sysText }] };
+                }
                 if (opts.nativeSearch) {
                     payload.tools = [{ google_search: {} }];
                 }
                 return payload;
             },
             parseResponse: (data) => data?.candidates?.[0]?.content?.parts?.[0]?.text || null
-        },
-        coren: {
-            name: 'Coren API (非公开-自有)',
-            defaultUrl: 'https://api.coren.xin/query',
-            hideModel: true,
-            requiresApiUrl: true,
-            supportsNativeSearch: false,
-            supportsModelFetch: false,
-            parseResponse: (data) => (data?.code === 0 && data?.data) ? data.data.answer : null
         }
     };
 
@@ -703,9 +748,9 @@
                             <option value="deepseek">DeepSeek</option>
                             <option value="siliconflow">硅基流动 (SiliconFlow)</option>
                             <option value="zhipu">智谱 GLM (Zhipu)</option>
-                            <option value="openai">OpenAI / 兼容中转</option>
+                            <option value="openai">OpenAI 兼容 (OpenAI / 中转站)</option>
+                            <option value="anthropic">Anthropic 兼容 (Claude / 中转站)</option>
                             <option value="gemini">Google (Gemini)</option>
-                            <option value="coren">Coren API (非公开-自有)</option>
                         </select>
                     </div>
                     <div class="input-group">
@@ -1187,15 +1232,13 @@
         const allKeys = getStoredJson('api_keys_storage', {});
         const allModels = getStoredJson('api_models_storage', {});
         const allUrls = getStoredJson('api_urls_storage', {});
-        const legacyCorenUrl = GM_getValue('api_url', 'https://api.coren.xin/query');
 
         apiKeyInput.value = allKeys[providerKey] || '';
         // 不预填默认模型，仅回填用户曾保存的模型
         apiModelInput.value = allModels[providerKey] || '';
         modelSelectList.classList.add('hidden');
         modelSelectList.innerHTML = '';
-        const defaultUrl = providerKey === 'coren' ? legacyCorenUrl : provider.defaultUrl;
-        apiUrlInput.value = allUrls[providerKey] ?? defaultUrl;
+        apiUrlInput.value = allUrls[providerKey] ?? provider.defaultUrl;
         apiUrlInput.placeholder = provider.defaultUrl;
     }
 
@@ -1221,7 +1264,7 @@
 
         if (provider) {
             apiKeyLabel.textContent = `${provider.name} Key`;
-            apiModelGroup.classList.toggle('hidden', Boolean(provider.hideModel));
+            apiModelGroup.classList.remove('hidden');
             fetchModelsBtn.classList.toggle('hidden', !provider.supportsModelFetch);
             apiUrlGroup.classList.remove('hidden');
         }
@@ -1252,7 +1295,7 @@
         let tip = '';
         if (mode === 'custom') {
             if (!apiKeyInput.value.trim()) tip = `未填写 ${provider?.name || 'AI'} Key`;
-            else if (!provider?.hideModel && !apiModelInput.value.trim()) tip = '未选择模型（点获取模型）';
+            else if (!apiModelInput.value.trim()) tip = '未选择模型（点获取模型）';
         } else if (mode === 'quizbank' && !quizbankUrlInput.value.trim()) {
             tip = '未填写题库 JSON 地址';
         }
@@ -1277,9 +1320,10 @@
         fetchModelsBtn.textContent = '获取中...';
         setInlineFeedback(aiTestResultEl, 'info', '正在获取可用模型列表...');
         try {
-            const headers = providerKey === 'gemini'
-                ? { 'x-goog-api-key': apiKey }
-                : { 'Authorization': `Bearer ${apiKey}` };
+            let headers;
+            if (providerKey === 'gemini') headers = { 'x-goog-api-key': apiKey };
+            else if (providerKey === 'anthropic') headers = { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' };
+            else headers = { 'Authorization': `Bearer ${apiKey}` };
             const res = await gmRequest({ url: modelsUrl, headers, timeout: 10000 });
             if (!res.ok || !res.text) {
                 const msg = `获取模型失败 (${res.status || res.statusText})，请检查 Key 或接口地址。`;
@@ -1408,7 +1452,6 @@
         const allUrls = getStoredJson('api_urls_storage', {});
         allUrls[k] = apiUrlInput.value;
         saveStoredJson('api_urls_storage', allUrls);
-        if (k === 'coren') GM_setValue('api_url', apiUrlInput.value);
     });
 
     quizbankUrlInput.addEventListener('input', () => {
@@ -2123,16 +2166,25 @@
             ? `\n---联网参考摘要 (${searchContext.source}):\n${searchContext.results.map((r, i) => `${i + 1}. ${r.title}: ${r.snippet}`).join('\n')}`
             : '';
 
-        const prompt = `你是一个专业的在线课程答题助手。请根据以下题目、选项${refText ? '和联网参考' : ''}，直接给出正确答案的字母。规则：1. **${type === '多选题' ? '这是一个多选题，答案可能有多个。' : '这是一个' + type + '。'}** 2. **只返回代表正确选项的大写字母，不要解释、标点或多余文字。** - 例如：单选返回 "A"；多选返回 "AB"；判断对返回 "A"、错返回 "B"。---题目: ${question}---选项:${options.map((opt, index) => `${String.fromCharCode(65 + index)}. ${opt}`).join('\n')}${refText}\n---你的答案 (仅字母):`;
-        const messages = [{ role: 'user', content: prompt }];
+        const sysPrompt = '你是一个严格按格式输出的答题引擎。禁止输出任何思考过程、分析、解释或标点。只输出正确选项的大写字母（单选/判断如 A，多选如 AC）。';
+        const userPrompt = `题型：${type}\n题目：${question}\n选项：\n${options.map((opt, index) => `${String.fromCharCode(65 + index)}. ${opt}`).join('\n')}${refText}\n请直接输出答案字母：`;
+        const messages = [
+            { role: 'system', content: sysPrompt },
+            { role: 'user', content: userPrompt }
+        ];
 
-        let url, headers, data, providerConfig, method = 'POST';
+        let url, headers, data, providerConfig;
         const effectiveProviderKey = aiMode === 'free' ? 'zhipu' : providerSelect.value;
 
         if (aiMode === 'free') {
             url = 'https://api.coren.xin/zhipu-free-proxy';
             headers = { 'Content-Type': 'application/json' };
-            data = JSON.stringify({ messages });
+            data = JSON.stringify({
+                messages,
+                temperature: 0,
+                max_tokens: 128,
+                thinking: { type: 'disabled' }
+            });
             providerConfig = API_PROVIDERS.zhipu;
         } else {
             const apiKey = apiKeyInput.value.trim();
@@ -2142,35 +2194,18 @@
 
             const customUrl = apiUrlInput.value.trim();
             const customModel = apiModelInput.value.trim();
-
-            if (effectiveProviderKey === 'coren') {
-                const targetUrl = customUrl || providerConfig.defaultUrl;
-                if (!targetUrl) { log('错误: Coren API 模式下必须提供 API 地址'); return { answer: null, retryable: false }; }
-                const typeMap = { '多选题': 'multiple', '单选题': 'single', '判断题': 'judgement', '填空题': 'completion' };
-                const params = new URLSearchParams({
-                    token: apiKey,
-                    title: question,
-                    options: options.map((opt, index) => `${String.fromCharCode(65 + index)}. ${opt}`).join('\n'),
-                    type: typeMap[type] || 'default'
-                });
-                url = `${targetUrl.split('?')[0]}?${params.toString()}`;
-                method = 'GET';
-                headers = {};
-                data = undefined;
-            } else {
-                if (!customModel) {
-                    log('错误: 请先在「配置」中点击「获取模型」或输入模型名称。');
-                    return { answer: null, retryable: false };
-                }
-                url = providerConfig.buildUrl(customUrl, customModel);
-                headers = providerConfig.buildHeaders(apiKey);
-                data = JSON.stringify(providerConfig.buildPayload(messages, customModel, {
-                    nativeSearch: Boolean(searchContext?.useNativeInChat)
-                }));
+            if (!customModel) {
+                log('错误: 请先在「配置」中点击「获取模型」或输入模型名称。');
+                return { answer: null, retryable: false };
             }
+            url = providerConfig.buildUrl(customUrl, customModel);
+            headers = providerConfig.buildHeaders(apiKey);
+            data = JSON.stringify(providerConfig.buildPayload(messages, customModel, {
+                nativeSearch: Boolean(searchContext?.useNativeInChat)
+            }));
         }
 
-        const res = await gmRequest({ method, url, headers, data, timeout: 22000 });
+        const res = await gmRequest({ method: 'POST', url, headers, data, timeout: 22000 });
         if (!res.ok) {
             const retryable = Boolean(res.networkError || res.timeout || res.status === 429 || res.status >= 500);
             log(`API 请求失败 (${res.status || res.statusText})。`);
@@ -2280,7 +2315,6 @@
 
     async function callAiApiBatch(batchItems, aiMode) {
         const effectiveProviderKey = aiMode === 'free' ? 'zhipu' : providerSelect.value;
-        if (aiMode === 'custom' && effectiveProviderKey === 'coren') return new Map();
 
         const blocks = batchItems.map(item => {
             const lines = [`【第${item.questionNumber}题】（${item.questionType}）`, `题干：${item.questionTitle}`];
@@ -2291,14 +2325,24 @@
             return lines.join('\n');
         }).join('\n\n');
 
-        const prompt = `你是一个专业的在线课程答题助手。请一次性作答以下 ${batchItems.length} 道题，严格按「题号:字母」极简格式输出，空格或换行分隔，不要任何解释、JSON 或多余文字（例如：1:A 2:BC 3:A）。其中单选题仅 1 个大写字母，多选题为字母拼接，判断题对用 A、错用 B。\n\n${blocks}`;
-        const messages = [{ role: 'user', content: prompt }];
+        const sysPrompt = '你是一个严格按格式输出的答题引擎。禁止输出任何思考过程、分析、解释或开场白。严格按「题号:大写字母」输出并用空格分隔，例如：1:A 2:BC 3:A。单选/判断只输出1个字母（判断对=A 错=B），多选输出字母拼接。';
+        const userPrompt = `请一次性作答以下 ${batchItems.length} 道题：\n\n${blocks}\n\n严格按 1:A 2:BC 格式直接输出结果：`;
+        const messages = [
+            { role: 'system', content: sysPrompt },
+            { role: 'user', content: userPrompt }
+        ];
 
         let url, headers, data, providerConfig;
+        const batchMaxTokens = Math.max(512, batchItems.length * 120);
         if (aiMode === 'free') {
             url = 'https://api.coren.xin/zhipu-free-proxy';
             headers = { 'Content-Type': 'application/json' };
-            data = JSON.stringify({ messages });
+            data = JSON.stringify({
+                messages,
+                temperature: 0,
+                max_tokens: batchMaxTokens,
+                thinking: { type: 'disabled' }
+            });
             providerConfig = API_PROVIDERS.zhipu;
         } else {
             const apiKey = apiKeyInput.value.trim();
@@ -2311,8 +2355,8 @@
             const payload = providerConfig.buildPayload(messages, customModel, {
                 nativeSearch: batchItems.some(it => it.searchContext?.useNativeInChat)
             });
-            if (payload.max_tokens) payload.max_tokens = Math.max(256, batchItems.length * 48);
-            if (payload.generationConfig) payload.generationConfig.maxOutputTokens = Math.max(256, batchItems.length * 48);
+            if (payload.max_tokens) payload.max_tokens = batchMaxTokens;
+            if (payload.generationConfig) payload.generationConfig.maxOutputTokens = batchMaxTokens;
             data = JSON.stringify(payload);
         }
 
@@ -2403,7 +2447,7 @@
             } else if (fallbackAiCheckbox.checked) {
                 log('题库未命中，执行 AI Fallback...');
                 const customKey = apiKeyInput.value.trim();
-                const aiModeToUse = (customKey && API_PROVIDERS[providerKey] && (API_PROVIDERS[providerKey].hideModel || modelName)) ? 'custom' : 'free';
+                const aiModeToUse = (customKey && API_PROVIDERS[providerKey] && modelName) ? 'custom' : 'free';
                 log(`Fallback AI 模式: ${aiModeToUse}`);
                 answer = await callAiApi(question, options, type, aiModeToUse);
             } else {
@@ -2469,9 +2513,9 @@
 
             if (needAiList.length >= 2) {
                 const aiModeToUse = mode === 'quizbank'
-                    ? ((customKey && API_PROVIDERS[providerKey] && (API_PROVIDERS[providerKey].hideModel || modelName)) ? 'custom' : 'free')
+                    ? ((customKey && API_PROVIDERS[providerKey] && modelName) ? 'custom' : 'free')
                     : mode;
-                if (!(aiModeToUse === 'custom' && providerKey === 'coren')) {
+                if (aiModeToUse) {
                     log(`已一次性采集 ${needAiList.length} 道未答题，正在并发联网并批量请求 AI...`);
                     await runWithConcurrency(needAiList, 3, async (it) => {
                         it.searchContext = await runWebSearch(it.questionTitle, aiModeToUse);
@@ -2943,7 +2987,7 @@
 
     // 仅供自动化测试导入纯函数
     if (typeof window.__ZHS_TEST_MODE__ !== 'undefined') {
-        window.__ZHS_TEST_EXPORTS__ = { extractAnswerLetters, detectPageKind, parseBatchAiResponse };
+        window.__ZHS_TEST_EXPORTS__ = { extractAnswerLetters, detectPageKind, parseBatchAiResponse, API_PROVIDERS };
     }
 
     function onPageReady() {
