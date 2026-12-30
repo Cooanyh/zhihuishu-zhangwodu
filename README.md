@@ -6,7 +6,7 @@
 支持全子域适配 · 批量读题并发搜题 · 后台防冻结常驻 · 多模型兼容 · OCS 冲突治理
 
 <p>
-  <img src="https://img.shields.io/badge/版本-2.4.0-18181b?style=flat-square" alt="Version 2.4.0" />
+  <img src="https://img.shields.io/badge/版本-2.4.1-18181b?style=flat-square" alt="Version 2.4.1" />
   <a href="https://scriptcat.org/zh-CN/script-show-page/4444"><img src="https://img.shields.io/badge/ScriptCat-安装脚本-10b981?style=flat-square" alt="ScriptCat" /></a>
   <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/"><img src="https://img.shields.io/badge/协议-CC%20BY--NC--SA%204.0-orange?style=flat-square" alt="License" /></a>
   <a href="https://github.com/Cooanyh"><img src="https://img.shields.io/badge/作者-Coren-52525b?style=flat-square" alt="Author" /></a>
@@ -20,6 +20,7 @@
   <a href="#联网搜题怎么选">联网搜题</a> ·
   <a href="#题库模式配置指南">题库教程</a> ·
   <a href="#常见问题">常见问题</a> ·
+  <a href="#赞助支持">赞助支持</a> ·
   <a href="#免责声明">免责声明</a>
 </p>
 
@@ -165,6 +166,15 @@
 
 **答题页面与右下角外光晕悬浮胶囊**
 <img src="https://raw.githubusercontent.com/Cooanyh/zhihuishu-zhangwodu/main/assets/preview-exam-capsule.png" width="760" alt="答题页与悬浮胶囊示例" />
+
+---
+
+## 赞助支持
+
+本脚本永久免费开源、所有功能无任何限制。如果你觉得它帮你节省了时间，或者希望支持免费节点（`api.coren.xin`）与智慧树改版的持续适配，欢迎自愿支持：
+
+- [☕ 请作者喝杯咖啡（微信赞赏码 / 支付宝）](https://static.coren.xin/donate/index.html)
+- 也可以通过点个 [GitHub Star](https://github.com/Cooanyh/zhihuishu-zhangwodu) 或在 [ScriptCat 发布页](https://scriptcat.org/zh-CN/script-show-page/4444) 写条好评支持项目。
 
 ---
 

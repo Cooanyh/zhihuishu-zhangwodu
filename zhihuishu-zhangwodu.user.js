@@ -3,7 +3,7 @@
 // @namespace    https://github.com/Cooanyh/zhihuishu-zhangwodu
 // @homepageURL  https://github.com/Cooanyh/zhihuishu-zhangwodu
 // @supportURL   https://github.com/Cooanyh/zhihuishu-zhangwodu/issues
-// @version      2.4.0
+// @version      2.4.1
 // @description  全自动完成智慧树掌握度练习。兼容智慧树全子域掌握度页面，支持学生首页多科掌握度探寻、直达与一键顺序自动完成，支持多AI服务商、多源联网搜索、OCS冲突检测与排除引导、后台续跑及中断弹窗提醒。
 // @author       Coren
 // @match        https://*.zhihuishu.com/*
@@ -277,6 +277,13 @@
         gray: '只刷尚未掌握的「遗漏点」，跳过「薄弱点」「一般」「较好」「免考」。',
         'non-red': '同时刷「遗漏点」与「薄弱点」，已掌握的知识点自动跳过。'
     };
+
+    const DONATE_PAGE_URL = 'https://static.coren.xin/donate/index.html';
+    const DONATE_WECHAT_QR_URL = 'https://static.coren.xin/donate/wechat.jpg';
+    const DONATE_ALIPAY_QR_URL = 'https://static.coren.xin/donate/alipay.jpg';
+    const DONATE_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
+    const DONATE_KEY_DISMISSED = 'donate_prompt_dismissed_forever';
+    const DONATE_KEY_LAST_SHOWN = 'donate_prompt_last_shown_at';
 
     // --- 3. 中性大厂风 Shadow DOM UI（零蓝紫色） ---
     const hostEl = document.createElement('div');
@@ -758,6 +765,131 @@
         }
         #scan-lock-title { font-size: 14px; font-weight: 700; color: #18181b; }
         #scan-lock-desc { font-size: 12px; color: #52525b; line-height: 1.5; word-break: break-word; }
+        .donate-qr-box {
+            margin-top: 8px;
+            padding: 10px;
+            border-radius: 8px;
+            border: 1px solid #e4e4e7;
+            background: #fafafa;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 8px;
+        }
+        .donate-channel-tabs {
+            display: flex;
+            width: 100%;
+            gap: 4px;
+            padding: 3px;
+            border-radius: 7px;
+            background: #f4f4f5;
+            border: 1px solid #e4e4e7;
+        }
+        .donate-ch-btn {
+            flex: 1;
+            border: none;
+            background: transparent;
+            color: #52525b;
+            font-size: 11px;
+            font-weight: 600;
+            padding: 4px 8px;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: background 0.15s, color 0.15s;
+        }
+        .donate-ch-btn.active {
+            background: #ffffff;
+            color: #18181b;
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+        }
+        .donate-qr-wrap {
+            width: 184px;
+            height: 184px;
+            background: #ffffff;
+            border: 1px solid #e4e4e7;
+            border-radius: 8px;
+            padding: 6px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+        }
+        .donate-qr-img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            display: block;
+            border-radius: 4px;
+        }
+        .donate-qr-fallback {
+            font-size: 11px;
+            color: #71717a;
+            text-align: center;
+            line-height: 1.5;
+            padding: 6px;
+        }
+        #donate-prompt-card {
+            position: fixed;
+            left: 18px;
+            bottom: 18px;
+            z-index: 2147483001;
+            width: min(304px, calc(100vw - 24px));
+            background: #ffffff;
+            border: 1px solid #e4e4e7;
+            border-radius: 12px;
+            padding: 13px 14px 12px;
+            box-shadow: 0 16px 40px rgba(0, 0, 0, 0.16);
+            display: flex;
+            flex-direction: column;
+            gap: 9px;
+            color: #18181b;
+            font-size: 12px;
+        }
+        .donate-prompt-head {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 8px;
+        }
+        #donate-prompt-title {
+            font-size: 13px;
+            font-weight: 700;
+            color: #18181b;
+            line-height: 1.35;
+        }
+        .donate-prompt-sub {
+            font-size: 11.5px;
+            color: #52525b;
+            line-height: 1.45;
+        }
+        #donate-prompt-close {
+            border: none;
+            background: transparent;
+            color: #71717a;
+            font-size: 16px;
+            line-height: 1;
+            padding: 0 2px;
+            cursor: pointer;
+        }
+        #donate-prompt-close:hover { color: #18181b; }
+        .donate-prompt-actions {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+        .donate-link-btn {
+            border: none;
+            background: transparent;
+            color: #71717a;
+            font-size: 11px;
+            padding: 3px 4px;
+            cursor: pointer;
+            text-decoration: underline;
+            text-underline-offset: 2px;
+        }
+        .donate-link-btn:hover { color: #18181b; }
         .hidden { display: none !important; }
     `;
 
@@ -786,12 +918,38 @@
                 </div>
             </div>
         </div>
+        <div id="donate-prompt-card" class="hidden" role="dialog" aria-label="支持作者">
+            <div class="donate-prompt-head">
+                <div>
+                    <div id="donate-prompt-title">任务已完成！</div>
+                    <div class="donate-prompt-sub">免费节点维护与适配需要精力与费用，觉得好用的话欢迎请作者喝杯咖啡（完全自愿）。</div>
+                </div>
+                <button type="button" id="donate-prompt-close" title="关闭">×</button>
+            </div>
+            <div class="donate-qr-box" style="margin-top: 0;">
+                <div class="donate-channel-tabs">
+                    <button type="button" class="donate-ch-btn active" data-donate-scope="prompt" data-channel="wechat">微信赞赏（推荐）</button>
+                    <button type="button" class="donate-ch-btn" data-donate-scope="prompt" data-channel="alipay">支付宝</button>
+                </div>
+                <div class="donate-qr-wrap" style="width: 168px; height: 168px;">
+                    <img id="donate-prompt-qr" class="donate-qr-img" alt="赞赏二维码">
+                    <div id="donate-prompt-qr-fallback" class="donate-qr-fallback hidden">二维码加载失败，可点击下方「独立赞赏页」查看。</div>
+                </div>
+            </div>
+            <div class="donate-prompt-actions">
+                <button type="button" class="btn-xs" id="donate-prompt-open-page">独立赞赏页 ↗</button>
+                <div style="display: flex; align-items: center; gap: 4px;">
+                    <button type="button" class="btn-xs" id="donate-prompt-later">稍后再说</button>
+                    <button type="button" class="donate-link-btn" id="donate-prompt-dismiss">不再提示</button>
+                </div>
+            </div>
+        </div>
         <div id="ai-panel">
             <div id="panel-header" title="按住此处可拖拽移动面板">
                 <div class="header-left">
                     <span class="brand-badge">AI</span>
                     <span id="panel-title">掌握度助手</span>
-                    <span id="panel-version">v2.4.0</span>
+                    <span id="panel-version">v2.4.1</span>
                 </div>
                 <button id="panel-close" title="收起面板">×</button>
             </div>
@@ -1018,6 +1176,26 @@
                         <a class="help-link" href="https://github.com/Cooanyh/zhihuishu-zhangwodu/issues" target="_blank" rel="noopener">GitHub Issues 问题反馈</a>
                     </div>
                 </div>
+                <div class="section-card">
+                    <div class="section-title"><span>5. 赞助支持作者</span></div>
+                    <div style="font-size: 11.5px; color: #52525b; line-height: 1.5; margin-bottom: 8px;">
+                        完全自愿、金额随意，所有功能永久免费开源。若脚本帮你省了时间，欢迎请作者喝杯咖啡支持持续适配与免费节点维护。
+                    </div>
+                    <div style="display: flex; gap: 6px;">
+                        <button type="button" class="btn-xs" id="help-donate-toggle-btn" style="flex: 1;">展开收款码</button>
+                        <button type="button" class="btn-xs" id="help-donate-open-btn" style="flex: 1;">独立赞赏页 ↗</button>
+                    </div>
+                    <div id="help-donate-qr-box" class="donate-qr-box hidden">
+                        <div class="donate-channel-tabs">
+                            <button type="button" class="donate-ch-btn active" data-donate-scope="help" data-channel="wechat">微信赞赏（推荐）</button>
+                            <button type="button" class="donate-ch-btn" data-donate-scope="help" data-channel="alipay">支付宝</button>
+                        </div>
+                        <div class="donate-qr-wrap">
+                            <img id="help-donate-qr" class="donate-qr-img" alt="赞赏二维码">
+                            <div id="help-donate-qr-fallback" class="donate-qr-fallback hidden">二维码加载失败，请点击上方「独立赞赏页」查看。</div>
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
     `;
@@ -1094,6 +1272,21 @@
     const scanResumeBtn = $('scan-resume-btn');
     const scanOpenCaptchaBtn = $('scan-open-captcha-btn');
     const scanCancelBtn = $('scan-cancel-btn');
+    const donatePromptCard = $('donate-prompt-card');
+    const donatePromptTitle = $('donate-prompt-title');
+    const donatePromptClose = $('donate-prompt-close');
+    const donatePromptQr = $('donate-prompt-qr');
+    const donatePromptQrFallback = $('donate-prompt-qr-fallback');
+    const donatePromptOpenPage = $('donate-prompt-open-page');
+    const donatePromptLater = $('donate-prompt-later');
+    const donatePromptDismiss = $('donate-prompt-dismiss');
+    const helpDonateToggleBtn = $('help-donate-toggle-btn');
+    const helpDonateOpenBtn = $('help-donate-open-btn');
+    const helpDonateQrBox = $('help-donate-qr-box');
+    const helpDonateQr = $('help-donate-qr');
+    const helpDonateQrFallback = $('help-donate-qr-fallback');
+    const donatePromptChButtons = Array.from(shadow.querySelectorAll('.donate-ch-btn[data-donate-scope="prompt"]'));
+    const helpDonateChButtons = Array.from(shadow.querySelectorAll('.donate-ch-btn[data-donate-scope="help"]'));
 
     function setInlineFeedback(el, type, text) {
         if (!el) return;
@@ -1761,6 +1954,7 @@
             }
         } else {
             toggleAutoMode(false, `多科顺序自动完成已全部结束（共 ${queue.courses.length} 门课）！`);
+            maybeShowDonatePrompt(`多科自动完成已结束（共 ${queue.courses.length} 门课）！`);
         }
         return true;
     }
@@ -1901,6 +2095,89 @@
         setPanelVisible(true);
     });
     bannerCloseBtn.addEventListener('click', () => interruptBanner.classList.add('hidden'));
+
+    function openDonatePage() {
+        try {
+            if (typeof GM_openInTab === 'function') {
+                GM_openInTab(DONATE_PAGE_URL, { active: true, insert: true, setParent: true });
+                return;
+            }
+        } catch (e) { /* ignore */ }
+        try { window.open(DONATE_PAGE_URL, '_blank', 'noopener'); } catch (e) { /* ignore */ }
+    }
+
+    function setDonateQrChannel(imgEl, fallbackEl, buttons, channel) {
+        const nextChannel = channel === 'alipay' ? 'alipay' : 'wechat';
+        buttons.forEach(btn => btn.classList.toggle('active', btn.dataset.channel === nextChannel));
+        if (fallbackEl) fallbackEl.classList.add('hidden');
+        if (imgEl) {
+            imgEl.classList.remove('hidden');
+            const targetUrl = nextChannel === 'alipay' ? DONATE_ALIPAY_QR_URL : DONATE_WECHAT_QR_URL;
+            if (imgEl.getAttribute('src') !== targetUrl) {
+                imgEl.setAttribute('src', targetUrl);
+            }
+        }
+    }
+
+    function bindDonateQrFallback(imgEl, fallbackEl) {
+        if (!imgEl || !fallbackEl) return;
+        imgEl.addEventListener('error', () => {
+            if (!imgEl.getAttribute('src')) return;
+            imgEl.classList.add('hidden');
+            fallbackEl.classList.remove('hidden');
+        });
+        imgEl.addEventListener('load', () => {
+            imgEl.classList.remove('hidden');
+            fallbackEl.classList.add('hidden');
+        });
+    }
+
+    bindDonateQrFallback(donatePromptQr, donatePromptQrFallback);
+    bindDonateQrFallback(helpDonateQr, helpDonateQrFallback);
+
+    donatePromptChButtons.forEach(btn => {
+        btn.addEventListener('click', () => setDonateQrChannel(donatePromptQr, donatePromptQrFallback, donatePromptChButtons, btn.dataset.channel));
+    });
+    helpDonateChButtons.forEach(btn => {
+        btn.addEventListener('click', () => setDonateQrChannel(helpDonateQr, helpDonateQrFallback, helpDonateChButtons, btn.dataset.channel));
+    });
+
+    if (helpDonateToggleBtn && helpDonateQrBox) {
+        helpDonateToggleBtn.addEventListener('click', () => {
+            const willShow = helpDonateQrBox.classList.contains('hidden');
+            helpDonateQrBox.classList.toggle('hidden', !willShow);
+            helpDonateToggleBtn.textContent = willShow ? '收起收款码' : '展开收款码';
+            if (willShow && !helpDonateQr.getAttribute('src')) {
+                setDonateQrChannel(helpDonateQr, helpDonateQrFallback, helpDonateChButtons, 'wechat');
+            }
+        });
+    }
+    if (helpDonateOpenBtn) helpDonateOpenBtn.addEventListener('click', openDonatePage);
+    if (donatePromptOpenPage) donatePromptOpenPage.addEventListener('click', openDonatePage);
+    if (donatePromptClose) donatePromptClose.addEventListener('click', () => donatePromptCard.classList.add('hidden'));
+    if (donatePromptLater) donatePromptLater.addEventListener('click', () => donatePromptCard.classList.add('hidden'));
+    if (donatePromptDismiss) {
+        donatePromptDismiss.addEventListener('click', () => {
+            try { GM_setValue(DONATE_KEY_DISMISSED, true); } catch (e) { /* ignore */ }
+            donatePromptCard.classList.add('hidden');
+        });
+    }
+
+    function maybeShowDonatePrompt(summaryText) {
+        if (!hostEl || !donatePromptCard) return false;
+        try {
+            if (GM_getValue(DONATE_KEY_DISMISSED, false)) return false;
+            const lastShownAt = Number(GM_getValue(DONATE_KEY_LAST_SHOWN, 0)) || 0;
+            if (Date.now() - lastShownAt < DONATE_COOLDOWN_MS) return false;
+            GM_setValue(DONATE_KEY_LAST_SHOWN, Date.now());
+        } catch (e) {
+            return false;
+        }
+        if (donatePromptTitle) donatePromptTitle.textContent = summaryText || '任务已完成！';
+        setDonateQrChannel(donatePromptQr, donatePromptQrFallback, donatePromptChButtons, 'wechat');
+        donatePromptCard.classList.remove('hidden');
+        return true;
+    }
 
     function notifyInterruption(reason) {
         if (!reason) return;
@@ -3681,6 +3958,9 @@
             } else {
                 log(`未找到${logMessage}，任务已完成。`);
                 toggleAutoMode(false);
+                if (attemptedMasteryItems.size > 0) {
+                    maybeShowDonatePrompt('本课程知识点已全部完成！');
+                }
             }
             return;
         }
@@ -4022,7 +4302,7 @@
         }
 
         const pageKind = refreshHostVisibility();
-        log('AI 答题脚本 v2.4.0 已加载。');
+        log('AI 答题脚本 v2.4.1 已加载。');
         refreshOcsPolicyStatus();
         if (GM_getValue('answer_mode', 'free') === 'quizbank' && GM_getValue('quizbank_url', '')) {
             await fetchQuizBank();

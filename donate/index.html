@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="light dark">
+    <title>请作者喝杯咖啡 · 知到智慧树掌握度助手</title>
+    <style>
+        :root {
+            --bg: #fafafa;
+            --card: #ffffff;
+            --card-subtle: #f4f4f5;
+            --text: #18181b;
+            --text-secondary: #52525b;
+            --text-muted: #71717a;
+            --border: #e4e4e7;
+            --wechat: #07c160;
+            --wechat-bg: #ecfdf5;
+            --wechat-text: #065f46;
+            --alipay: #1677ff;
+            --alipay-bg: #eff6ff;
+            --alipay-text: #1d4ed8;
+            --shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.05);
+            --radius: 14px;
+        }
+
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --bg: #09090b;
+                --card: #18181b;
+                --card-subtle: #27272a;
+                --text: #fafafa;
+                --text-secondary: #a1a1aa;
+                --text-muted: #71717a;
+                --border: #27272a;
+                --wechat-bg: rgba(7, 193, 96, 0.14);
+                --wechat-text: #4ade80;
+                --alipay-bg: rgba(22, 119, 255, 0.16);
+                --alipay-text: #60a5fa;
+                --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.4);
+            }
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            min-height: 100vh;
+            background: var(--bg);
+            color: var(--text);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+            line-height: 1.6;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 40px 16px 32px;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 720px;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        .hero {
+            text-align: center;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 10px;
+            padding: 4px 8px 8px;
+        }
+
+        .badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 12px;
+            border-radius: 999px;
+            background: var(--card);
+            border: 1px solid var(--border);
+            color: var(--text-secondary);
+            font-size: 12px;
+            font-weight: 500;
+        }
+
+        .badge-dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: var(--wechat);
+        }
+
+        h1 {
+            font-size: 28px;
+            font-weight: 700;
+            letter-spacing: -0.02em;
+        }
+
+        .subtitle {
+            max-width: 540px;
+            color: var(--text-secondary);
+            font-size: 14.5px;
+        }
+
+        .promise {
+            display: inline-flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 8px;
+            margin-top: 2px;
+            font-size: 12px;
+            color: var(--text-muted);
+        }
+
+        .promise span {
+            padding: 2px 9px;
+            border-radius: 6px;
+            background: var(--card-subtle);
+        }
+
+        .mobile-tabs {
+            display: none;
+            background: var(--card-subtle);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 4px;
+            gap: 4px;
+        }
+
+        .mobile-tab {
+            flex: 1;
+            border: none;
+            background: transparent;
+            color: var(--text-secondary);
+            font-size: 13.5px;
+            font-weight: 600;
+            padding: 9px 12px;
+            border-radius: 7px;
+            cursor: pointer;
+            transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+        }
+
+        .mobile-tab.active {
+            background: var(--card);
+            color: var(--text);
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+        }
+
+        .qr-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 16px;
+        }
+
+        .qr-card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 20px;
+            box-shadow: var(--shadow);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 14px;
+            transition: transform 0.15s ease, border-color 0.15s ease;
+        }
+
+        .qr-card:hover {
+            transform: translateY(-2px);
+        }
+
+        .qr-card.wechat:hover {
+            border-color: var(--wechat);
+        }
+
+        .qr-card.alipay:hover {
+            border-color: var(--alipay);
+        }
+
+        .card-header {
+            width: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+
+        .channel-title {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 15px;
+            font-weight: 600;
+        }
+
+        .channel-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            flex-shrink: 0;
+        }
+
+        .wechat .channel-dot { background: var(--wechat); }
+        .alipay .channel-dot { background: var(--alipay); }
+
+        .tag {
+            font-size: 11px;
+            font-weight: 600;
+            padding: 2px 8px;
+            border-radius: 999px;
+        }
+
+        .wechat .tag {
+            background: var(--wechat-bg);
+            color: var(--wechat-text);
+        }
+
+        .alipay .tag {
+            background: var(--alipay-bg);
+            color: var(--alipay-text);
+        }
+
+        .qr-frame {
+            width: 100%;
+            max-width: 260px;
+            aspect-ratio: 1 / 1;
+            background: #ffffff;
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            cursor: zoom-in;
+        }
+
+        .qr-frame img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            display: block;
+            border-radius: 6px;
+        }
+
+        .qr-hint {
+            font-size: 12.5px;
+            color: var(--text-muted);
+            text-align: center;
+        }
+
+        .support-card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 18px 20px;
+            box-shadow: var(--shadow);
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .support-title {
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--text);
+        }
+
+        .support-desc {
+            font-size: 13px;
+            color: var(--text-secondary);
+        }
+
+        .support-links {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+
+        .support-link {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 8px 14px;
+            border-radius: 8px;
+            border: 1px solid var(--border);
+            background: var(--card-subtle);
+            color: var(--text);
+            text-decoration: none;
+            font-size: 13px;
+            font-weight: 500;
+            transition: background 0.15s ease, border-color 0.15s ease;
+        }
+
+        .support-link:hover {
+            border-color: var(--text-muted);
+            background: var(--card);
+        }
+
+        footer {
+            margin-top: 8px;
+            text-align: center;
+            font-size: 12px;
+            color: var(--text-muted);
+        }
+
+        footer a {
+            color: inherit;
+            text-decoration: underline;
+            text-underline-offset: 2px;
+        }
+
+        .lightbox {
+            position: fixed;
+            inset: 0;
+            z-index: 999;
+            background: rgba(9, 9, 11, 0.78);
+            backdrop-filter: blur(4px);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 14px;
+            padding: 20px;
+            cursor: zoom-out;
+        }
+
+        .lightbox.hidden {
+            display: none;
+        }
+
+        .lightbox img {
+            max-width: min(440px, 92vw);
+            max-height: 78vh;
+            border-radius: 14px;
+            background: #ffffff;
+            padding: 10px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+        }
+
+        .lightbox-tip {
+            color: #e4e4e7;
+            font-size: 13px;
+        }
+
+        @media (max-width: 600px) {
+            body {
+                padding: 24px 14px 28px;
+            }
+
+            h1 {
+                font-size: 24px;
+            }
+
+            .mobile-tabs {
+                display: flex;
+            }
+
+            .qr-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .qr-card {
+                display: none;
+            }
+
+            .qr-card.mobile-active {
+                display: flex;
+            }
+        }
+    </style>
+</head>
+<body>
+    <main class="container">
+        <header class="hero">
+            <div class="badge">
+                <span class="badge-dot"></span>
+                <span>知到智慧树掌握度助手 · AI 自动答题脚本</span>
+            </div>
+            <h1>请作者喝杯咖啡</h1>
+            <p class="subtitle">
+                这个脚本的持续维护、智慧树改版适配，以及免费代理节点（api.coren.xin）的服务器与 API 调用都需要投入不少时间和费用。如果它帮你省下了时间，欢迎随手支持一下。
+            </p>
+            <div class="promise">
+                <span>完全自愿</span>
+                <span>金额随意</span>
+                <span>所有功能永久免费开源</span>
+            </div>
+        </header>
+
+        <div class="mobile-tabs" role="tablist" aria-label="选择赞赏方式">
+            <button type="button" class="mobile-tab active" data-channel="wechat" role="tab" aria-selected="true">微信赞赏</button>
+            <button type="button" class="mobile-tab" data-channel="alipay" role="tab" aria-selected="false">支付宝</button>
+        </div>
+
+        <section class="qr-grid" aria-label="赞赏二维码">
+            <article class="qr-card wechat mobile-active" data-card="wechat">
+                <div class="card-header">
+                    <div class="channel-title">
+                        <span class="channel-dot"></span>
+                        <span>微信赞赏码</span>
+                    </div>
+                    <span class="tag">推荐</span>
+                </div>
+                <div class="qr-frame" data-zoom="./wechat.jpg" data-label="微信赞赏码">
+                    <img src="./wechat.jpg" alt="微信赞赏码" loading="eager" decoding="async">
+                </div>
+                <p class="qr-hint">打开微信「扫一扫」，点击图片可放大</p>
+            </article>
+
+            <article class="qr-card alipay" data-card="alipay">
+                <div class="card-header">
+                    <div class="channel-title">
+                        <span class="channel-dot"></span>
+                        <span>支付宝收款码</span>
+                    </div>
+                    <span class="tag">备用</span>
+                </div>
+                <div class="qr-frame" data-zoom="./alipay.jpg" data-label="支付宝收款码">
+                    <img src="./alipay.jpg" alt="支付宝收款码" loading="eager" decoding="async">
+                </div>
+                <p class="qr-hint">打开支付宝「扫一扫」，点击图片可放大</p>
+            </article>
+        </section>
+
+        <section class="support-card" aria-label="免费支持方式">
+            <div class="support-title">暂时不方便赞赏？这些支持同样珍贵</div>
+            <p class="support-desc">点个 Star、写条好评或反馈遇到的问题，都能让更多同学看到这个项目，也帮我把脚本越改越好。</p>
+            <div class="support-links">
+                <a class="support-link" href="https://github.com/Cooanyh/zhihuishu-zhangwodu" target="_blank" rel="noopener">GitHub Star</a>
+                <a class="support-link" href="https://scriptcat.org/zh-CN/script-show-page/4444" target="_blank" rel="noopener">ScriptCat 好评</a>
+                <a class="support-link" href="https://github.com/Cooanyh/zhihuishu-zhangwodu/issues" target="_blank" rel="noopener">问题反馈 Issues</a>
+            </div>
+        </section>
+
+        <footer>
+            Made with &#10084;&#65039; by <a href="https://github.com/Cooanyh" target="_blank" rel="noopener">Coren</a> ·
+            <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a>
+        </footer>
+    </main>
+
+    <div class="lightbox hidden" id="lightbox" role="dialog" aria-modal="true" aria-label="二维码放大预览">
+        <img id="lightbox-img" src="" alt="">
+        <div class="lightbox-tip">点击任意位置关闭</div>
+    </div>
+
+    <script>
+        (function () {
+            const tabs = Array.from(document.querySelectorAll('.mobile-tab'));
+            const cards = Array.from(document.querySelectorAll('.qr-card'));
+            tabs.forEach(function (tab) {
+                tab.addEventListener('click', function () {
+                    const channel = tab.getAttribute('data-channel');
+                    tabs.forEach(function (t) {
+                        const active = t === tab;
+                        t.classList.toggle('active', active);
+                        t.setAttribute('aria-selected', active ? 'true' : 'false');
+                    });
+                    cards.forEach(function (c) {
+                        c.classList.toggle('mobile-active', c.getAttribute('data-card') === channel);
+                    });
+                });
+            });
+
+            const lightbox = document.getElementById('lightbox');
+            const lightboxImg = document.getElementById('lightbox-img');
+            document.querySelectorAll('[data-zoom]').forEach(function (frame) {
+                frame.addEventListener('click', function () {
+                    lightboxImg.src = frame.getAttribute('data-zoom');
+                    lightboxImg.alt = frame.getAttribute('data-label') || '赞赏二维码';
+                    lightbox.classList.remove('hidden');
+                });
+            });
+            lightbox.addEventListener('click', function () {
+                lightbox.classList.add('hidden');
+                lightboxImg.removeAttribute('src');
+            });
+            document.addEventListener('keydown', function (e) {
+                if (e.key === 'Escape' && !lightbox.classList.contains('hidden')) {
+                    lightbox.classList.add('hidden');
+                    lightboxImg.removeAttribute('src');
+                }
+            });
+        })();
+    </script>
+</body>
+</html>
