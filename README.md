@@ -173,7 +173,22 @@
 
 本脚本永久免费开源、所有功能无任何限制。如果你觉得它帮你节省了时间，或者希望支持免费节点（`api.coren.xin`）与智慧树改版的持续适配，欢迎自愿支持：
 
-- [☕ 请作者喝杯咖啡（微信赞赏码 / 支付宝）](https://static.coren.xin/donate/index.html)
+<div align="center">
+<table>
+  <tr>
+    <td align="center">
+      <img src="https://static.coren.xin/donate/wechat.jpg" width="200" alt="微信赞赏码" /><br />
+      <b>微信赞赏码（推荐）</b>
+    </td>
+    <td align="center">
+      <img src="https://static.coren.xin/donate/alipay.jpg" width="200" alt="支付宝收款码" /><br />
+      <b>支付宝收款码</b>
+    </td>
+  </tr>
+</table>
+</div>
+
+- [☕ 打开独立赞赏页](https://static.coren.xin/donate/index.html)（支持移动端切换与点击放大）
 - 也可以通过点个 [GitHub Star](https://github.com/Cooanyh/zhihuishu-zhangwodu) 或在 [ScriptCat 发布页](https://scriptcat.org/zh-CN/script-show-page/4444) 写条好评支持项目。
 
 ---
